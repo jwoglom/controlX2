@@ -45,16 +45,26 @@ fun unregisterAppReloadShutdownHook(hook: (timeoutMs: Long) -> Unit) {
     shutdownHooks.remove(hook)
 }
 
-@JvmOverloads
-fun triggerAppReload(context: Context, gracefulTimeoutMs: Long = 600L) {
+/**
+ * Runs the registered shutdown hooks without exiting. Used by flows that must
+ * release the BLE link cleanly and then do more work (e.g. removing the bond
+ * during a pump transfer) before calling [triggerAppReload]. Blocks for up to
+ * [gracefulTimeoutMs] per hook, so call it off the main thread.
+ */
+fun runAppReloadShutdownHooks(gracefulTimeoutMs: Long) {
     shutdownHooks.forEach { hook ->
         try {
             hook(gracefulTimeoutMs)
         } catch (t: Throwable) {
-            // Swallow — we are about to exit; one misbehaving hook should not
-            // prevent the rest from running or block the relaunch.
+            // Swallow — one misbehaving hook should not prevent the rest from
+            // running or block the caller's next step (usually an exit).
         }
     }
+}
+
+@JvmOverloads
+fun triggerAppReload(context: Context, gracefulTimeoutMs: Long = 600L) {
+    runAppReloadShutdownHooks(gracefulTimeoutMs)
     val packageManager = context.packageManager
     val intent = packageManager.getLaunchIntentForPackage(context.packageName)
     val componentName = intent!!.component

@@ -74,6 +74,7 @@ import com.jwoglom.pumpx2.pump.messages.calculator.BolusCalcUnits
 import com.jwoglom.pumpx2.pump.messages.calculator.BolusParameters
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.models.NotificationBundle
+import com.jwoglom.pumpx2.pump.messages.models.PairingCodeType
 import com.jwoglom.pumpx2.pump.messages.models.StatusMessage
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteBgEntryRequest
@@ -211,6 +212,17 @@ class MainActivity : ComponentActivity() {
         } else {
             // Default to mg/dL if not set
             dataStore.glucoseUnitPreference.value = GlucoseUnit.MGDL
+        }
+
+        // Only the pump-finder UI sets setupPairingCodeType. A standard-mode
+        // start that never ran the finder (a pump transfer, or a restart midway
+        // through setup) would otherwise leave PumpSetup with no pairing-code
+        // field if the pump asks for a code.
+        if (dataStore.setupPairingCodeType.value == null) {
+            Prefs(applicationContext).pumpFinderPairingCodeType()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { PairingCodeType.fromLabel(it) }
+                ?.let { dataStore.setupPairingCodeType.value = it }
         }
 
         // Always initialize MessageBus (factory handles Play Services fallback internally)
