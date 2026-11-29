@@ -74,6 +74,10 @@ dependencies {
     }
 
     testImplementation 'junit:junit:4.13.2'
+    // pumpx2-messages pulls in the real org.json transitively from JitPack, but the raw
+    // jar files used with use_local_pumpx2 don't, which leaves JVM tests on Android's
+    // stubbed org.json (every toString() returns null). Declare it for tests directly.
+    testImplementation 'org.json:json:20230618'
     testImplementation 'io.mockk:mockk:1.13.13'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
     // NanoHTTPD: in-process HTTP server used by NightscoutClientIntegrationTest

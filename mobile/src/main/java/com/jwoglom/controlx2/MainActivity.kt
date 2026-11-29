@@ -424,16 +424,21 @@ class MainActivity : ComponentActivity() {
         val numCarbs = params.carbsGrams
         val bgValue = params.glucoseMgdl
 
-        val bolusTypes = mutableListOf(BolusDeliveryHistoryLog.BolusType.FOOD2)
+        // pumpX2 1.9.3 renamed BolusType's bits (FOOD1=1/CORRECTION=2/FOOD2=8 became
+        // NOW=1/LATER=2/CORRECTION=8). These names are picked to keep the bitmask sent
+        // to the pump byte-for-byte what it was (base 8, +1 with carbs, +2 with a
+        // correction), which matches captures of Tandem's own app. They do not
+        // describe the bolus; revisit the bitmask itself separately.
+        val bolusTypes = mutableListOf(BolusDeliveryHistoryLog.BolusType.CORRECTION) // bit 8, formerly FOOD2
 
         val foodVolume = InsulinUnit.from1To1000(unitBreakdown.fromCarbs)
         if (foodVolume > 0) {
-            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.FOOD1)
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.NOW) // bit 1, formerly FOOD1
         }
 
         var corrVolume = InsulinUnit.from1To1000(unitBreakdown.fromBG) + InsulinUnit.from1To1000(unitBreakdown.fromIOB)
         if (corrVolume > 0) {
-            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.CORRECTION)
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.LATER) // bit 2, formerly CORRECTION
         } else {
             corrVolume = 0 // negative correction volume is not passed through
         }
