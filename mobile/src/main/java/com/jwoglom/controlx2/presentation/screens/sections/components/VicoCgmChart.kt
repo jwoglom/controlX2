@@ -2341,4 +2341,238 @@ private fun createBolusPreviewData(
 ): List<BolusEvent> {
     return entries.mapIndexed { idx, (fiveMinuteIndex, units, automated) ->
         BolusEvent(
-            ti
+            timestamp = baseTimestamp + (fiveMinuteIndex * 300L),
+            units = units,
+            isAutomated = automated,
+            bolusType = if (automated) "AUTO" else "MANUAL-$idx"
+        )
+    }
+}
+
+private fun createCarbPreviewData(
+    baseTimestamp: Long,
+    entries: List<Pair<Int, Int>>  // Pair of (fiveMinuteIndex, grams)
+): List<CarbEvent> {
+    return entries.map { (fiveMinuteIndex, grams) ->
+        CarbEvent(
+            timestamp = baseTimestamp + (fiveMinuteIndex * 300L),
+            grams = grams,
+            note = null
+        )
+    }
+}
+
+private fun createModePreviewData(
+    baseTimestamp: Long,
+    entries: List<Triple<Int, TherapyMode, Int?>>  // Triple of (fiveMinuteIndex, mode, durationMinutes)
+): List<ModeEvent> {
+    return entries.map { (fiveMinuteIndex, mode, duration) ->
+        ModeEvent(
+            timestamp = baseTimestamp + (fiveMinuteIndex * 300L),
+            mode = mode,
+            duration = duration
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Normal Range")
+@Composable
+internal fun VicoCgmChartCardNormalPreview() {
+    ControlX2Theme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = SurfaceBackground
+        ) {
+            val sampleValues = listOf(
+                120, 125, 130, 128, 125, 122, 118, 115, 120, 125, 130, 135, 140, 145, 142, 138, 135, 130, 125, 120,
+                118, 115, 112, 110, 115, 120, 125, 130, 135, 138, 140, 142, 145, 148, 150, 152, 155, 158, 160, 162
+            )
+            val cgmDataPoints = createCgmPreviewData(sampleValues)
+            val previewData = ChartPreviewData(
+                cgmDataPoints = cgmDataPoints,
+                currentTimeSeconds = cgmDataPoints.lastOrNull()?.timestamp
+            )
+
+            VicoCgmChartCard(
+                historyLogViewModel = null,
+                previewData = previewData
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "High Glucose Spike")
+@Composable
+internal fun VicoCgmChartCardHighPreview() {
+    ControlX2Theme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = SurfaceBackground
+        ) {
+            val sampleValues = listOf(
+                140, 145, 150, 160, 175, 190, 205, 220, 235, 250, 265, 280, 290, 295, 290, 280, 270, 255, 240, 225,
+                210, 195, 180, 170, 160, 155, 150, 145, 140, 135, 130, 125, 120, 118, 115, 120, 125, 130, 128, 125
+            )
+            val cgmDataPoints = createCgmPreviewData(sampleValues)
+            val previewData = ChartPreviewData(
+                cgmDataPoints = cgmDataPoints,
+                currentTimeSeconds = cgmDataPoints.lastOrNull()?.timestamp
+            )
+
+            VicoCgmChartCard(
+                historyLogViewModel = null,
+                previewData = previewData
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Low Glucose")
+@Composable
+internal fun VicoCgmChartCardLowPreview() {
+    val sampleValues = listOf(
+        120, 115, 110, 105, 100, 95, 90, 85, 80, 75, 70, 65, 60, 58, 55, 58, 62, 68, 75, 82,
+        90, 98, 105, 112, 118, 125, 130, 135, 138, 140, 142, 140, 138, 135, 132, 130, 128, 125, 122, 120
+    )
+
+    ControlX2Theme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = SurfaceBackground
+        ) {
+            val cgmDataPoints = createCgmPreviewData(sampleValues)
+            val previewData = ChartPreviewData(
+                cgmDataPoints = cgmDataPoints,
+                currentTimeSeconds = cgmDataPoints.lastOrNull()?.timestamp
+            )
+            VicoCgmChartCard(
+                historyLogViewModel = null,
+                previewData = previewData
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Volatile Glucose")
+@Composable
+internal fun VicoCgmChartCardVolatilePreview() {
+    val sampleValues = listOf(
+        150, 165, 145, 170, 140, 180, 135, 190, 130, 200, 125, 210, 120, 205, 125, 195, 135, 180, 145, 165,
+        155, 150, 160, 145, 170, 140, 175, 138, 180, 135, 185, 132, 180, 135, 170, 140, 160, 145, 150, 148
+    )
+
+    ControlX2Theme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = SurfaceBackground
+        ) {
+            val cgmDataPoints = createCgmPreviewData(sampleValues)
+            val previewData = ChartPreviewData(
+                cgmDataPoints = cgmDataPoints,
+                currentTimeSeconds = cgmDataPoints.lastOrNull()?.timestamp
+            )
+            VicoCgmChartCard(
+                historyLogViewModel = null,
+                previewData = previewData
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Steady Trend")
+@Composable
+internal fun VicoCgmChartCardSteadyPreview() {
+    val sampleValues = listOf(
+        110, 110, 111, 111, 112, 112, 113, 113, 114, 114, 115, 115, 116, 116, 117, 117, 118, 118, 119, 119,
+        120, 120, 121, 121, 122, 122, 123, 123, 124, 124, 125, 125, 126, 126, 127, 127, 128, 128, 129, 129
+    )
+
+    ControlX2Theme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = SurfaceBackground
+        ) {
+            val cgmDataPoints = createCgmPreviewData(sampleValues)
+            val previewData = ChartPreviewData(
+                cgmDataPoints = cgmDataPoints,
+                currentTimeSeconds = cgmDataPoints.lastOrNull()?.timestamp
+            )
+            VicoCgmChartCard(
+                historyLogViewModel = null,
+                previewData = previewData
+            )
+        }
+    }
+}
+
+
+@Preview(showBackground = true, name = "With Boluses, Basal, and Carbs")
+@Composable
+internal fun VicoCgmChartCardWithBolusPreview() {
+
+    val baseTimestamp = 1700000000L
+
+    // CGM data
+    val cgmValues = listOf(
+        120, 125, 130, 135, 140, 150, 160, 170, 180, 190, 200, 210, 220, 225, 220, 210, 200, 190, 180, 170,
+        160, 155, 150, 145, 140, 135, 130, 125, 120, 118, 115, 120, 125, 130, 128, 125, 122, 120, 118, 115
+    )
+
+    val bolusEvents = createBolusPreviewData(
+        baseTimestamp = baseTimestamp,
+        entries = listOf(
+            Triple(5, 5.2f, false),   // Manual bolus at 25 minutes
+            Triple(10, 1.5f, true),   // Auto bolus at 50 minutes
+            Triple(15, 2.0f, true),   // Auto bolus at 75 minutes
+            Triple(30, 4.0f, false)   // Manual bolus at 150 minutes
+        )
+    )
+
+    // Basal data - mix of scheduled and temp basals
+    val basalDataPoints = listOf(
+        BasalDataPoint(timestamp = baseTimestamp, rate = 1.0f, isTemp = false, duration = null),
+        BasalDataPoint(timestamp = baseTimestamp + (15 * 300L), rate = 0.5f, isTemp = true, duration = 30),  // Temp basal at 75 min
+        BasalDataPoint(timestamp = baseTimestamp + (21 * 300L), rate = 1.0f, isTemp = false, duration = null), // Back to scheduled at 105 min
+        BasalDataPoint(timestamp = baseTimestamp + (28 * 300L), rate = 1.5f, isTemp = false, duration = null)  // Scheduled increase at 140 min
+    )
+
+    // Carb data - meals and snacks
+    val carbEvents = createCarbPreviewData(
+        baseTimestamp = baseTimestamp,
+        entries = listOf(
+            Pair(4, 45),    // 45g carbs at 20 minutes (breakfast)
+            Pair(25, 30),   // 30g carbs at 125 minutes (snack)
+            Pair(35, 60)    // 60g carbs at 175 minutes (lunch)
+        )
+    )
+
+    // Mode events - Sleep and Exercise modes
+    val modeEvents = createModePreviewData(
+        baseTimestamp = baseTimestamp,
+        entries = listOf(
+            Triple(0, TherapyMode.SLEEP, 60),      // Sleep mode at start for 60 min
+            Triple(20, TherapyMode.EXERCISE, 45)  // Exercise mode at 100 min for 45 min
+        )
+    )
+
+    ControlX2Theme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = SurfaceBackground
+        ) {
+            val cgmDataPoints = createCgmPreviewData(cgmValues, baseTimestamp)
+            val previewData = ChartPreviewData(
+                cgmDataPoints = cgmDataPoints,
+                bolusEvents = bolusEvents,
+                basalDataPoints = basalDataPoints,
+                carbEvents = carbEvents,
+                modeEvents = modeEvents,
+                currentTimeSeconds = cgmDataPoints.lastOrNull()?.timestamp
+            )
+            VicoCgmChartCard(
+                historyLogViewModel = null,
+                previewData = previewData
+            )
+        }
+    }
+}
