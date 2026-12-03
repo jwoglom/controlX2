@@ -12,7 +12,9 @@ import kotlin.math.abs
 import kotlin.time.DurationUnit
 
 fun pumpTimeToLocalTz(time: Instant): Instant {
-    val offsetSeconds = TimeZone.getDefault().getOffset(Date().time) / 1000
+    // Offset de la zona horaria en el momento del evento (no ahora), para que los cambios de hora
+    // de verano/invierno no desplacen una hora los datos antiguos.
+    val offsetSeconds = TimeZone.getDefault().getOffset(time.toEpochMilli()) / 1000
     return time.minusSeconds(offsetSeconds.toLong())
 }
 
