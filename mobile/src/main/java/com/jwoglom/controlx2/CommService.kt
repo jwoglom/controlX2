@@ -815,6 +815,7 @@ class CommService : Service(), CommServiceCallbacks {
         super.onDestroy()
         unregisterAppReloadShutdownHook(appReloadShutdownHook)
         pumpCommHandler?.stopHistoryLogSyncWorker()
+        pumpCommHandler?.apply { post { stopReconnecting() } }
         scope.cancel()
         messageBus.close()
         httpDebugApiService?.stop()
