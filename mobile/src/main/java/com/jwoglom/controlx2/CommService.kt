@@ -116,9 +116,12 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
     private var serviceStatusAcknowledged = false
+    // With no screen open (after a reboot or an app update) nothing acknowledges, so the sends stop
+    // after about 30 s; a screen opened later asks for the status from onResume.
+    private var serviceStatusSendsLeft = 15
     private val serviceStatusTask = object : Runnable {
         override fun run() {
-            if (!serviceStatusAcknowledged) {
+            if (!serviceStatusAcknowledged && serviceStatusSendsLeft-- > 0) {
                 Timber.i("Periodically sending service status (not yet acknowledged)")
                 if (Prefs(applicationContext).pumpFinderServiceEnabled()) {
                     sendWearCommMessage(MessagePaths.TO_SERVER_PUMP_FINDER_STARTED, "".toByteArray())
@@ -267,7 +270,7 @@ class CommService : Service(), CommServiceCallbacks {
         }
 
 
-        // Start periodic status sender (will stop when acknowledged)
+        // Start periodic status sender (will stop when acknowledged, or after about 30 s)
         serviceLooper?.let { looper ->
             Handler(looper).postDelayed(serviceStatusTask, 500)
         }
