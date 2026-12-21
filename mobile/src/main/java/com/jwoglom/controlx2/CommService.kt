@@ -823,6 +823,7 @@ class CommService : Service(), CommServiceCallbacks {
             Timber.w(e, "bleChangeReceiver was not registered")
         }
         pumpCommHandler?.stopHistoryLogSyncWorker()
+        pumpCommHandler?.apply { post { stopReconnecting() } }
         scope.cancel()
         messageBus.close()
         httpDebugApiService?.stop()
