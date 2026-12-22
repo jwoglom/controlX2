@@ -281,6 +281,11 @@ class MainActivity : ComponentActivity() {
             sendMessage(MessagePaths.TO_SERVER_REQUEST_SERVICE_STATUS, "".toByteArray())
         }
 
+        // The service announces pump-connected once, when it connects. If it connected before
+        // this screen was listening (after a reboot or an app update), ask, so the screen does not
+        // show the pump as disconnected while it is connected.
+        sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume".toByteArray())
+
         super.onResume()
     }
 
