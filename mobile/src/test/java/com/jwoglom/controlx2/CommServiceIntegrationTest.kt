@@ -254,6 +254,21 @@ class CommServiceIntegrationTest {
         assertTrue("No status messages expected when service disabled", statusMessages.isEmpty())
     }
 
+    // Started with no screen (after a reboot or an app update), nothing acknowledges the service.
+    @Test
+    fun service_statusUnacknowledged_stopsAfterFifteenSends() {
+        prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
+        serviceController.create()
+        service = serviceController.get()
+        // 80 s in 2 s steps. The service's own thread runs as the clock moves, but can miss a
+        // step and wait 2 s of real time, so each step leaves it a quarter second.
+        repeat(40) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+            Thread.sleep(250)
+        }
+        assertEquals(15, messageBus.messagesForPath(MessagePaths.TO_SERVER_COMM_STARTED).size)
+    }
+
     @Test
     fun service_onStartCommand_alreadyRunning_noop() {
         startServiceNormal()
