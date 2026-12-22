@@ -211,7 +211,7 @@ fun SafetyLimitsActions(
                                 Text(
                                     "Current: ${InsulinUnit.from1000To1(basal.basalLimit)} U/hr\n" +
                                     "Default: ${InsulinUnit.from1000To1(basal.basalLimitDefault)} U/hr\n" +
-                                    "Range: 1 - 15 U/hr"
+                                    "Range: 0.2 - 15 U/hr"
                                 )
                             } else {
                                 Text("Loading...")
