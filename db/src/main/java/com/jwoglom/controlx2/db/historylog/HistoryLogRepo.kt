@@ -66,7 +66,7 @@ class HistoryLogRepo(private val historyLogDao: HistoryLogDao) {
         val historyLogItem = HistoryLogItem(
             seqId = historyLog.sequenceNum,
             pumpSid = pumpSid,
-            typeId = historyLog.typeId(),
+            typeId = headerTypeId(historyLog.cargo),
             cargo = historyLog.cargo,
             pumpTimeSec = historyLog.pumpTimeSec,
             pumpTime = LocalDateTime.ofInstant(historyLog.pumpTimeSecInstant, ZoneId.systemDefault()),

@@ -5,6 +5,8 @@ import androidx.room.Entity
 import androidx.room.Ignore
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.UnknownHistoryLog
+import com.jwoglom.pumpx2.pump.messages.helpers.Bytes
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -13,6 +15,12 @@ import java.time.ZoneOffset
 val itemLruCache = LruCache<Pair<Long, Int>, HistoryLog>(500)
 
 const val HistoryLogTable = "pumpdata_historylog"
+
+/**
+ * The type in the header of a raw record. Use this instead of [HistoryLog.typeId], which is another
+ * type with the same low byte when PumpX2 has no class for the record's own, and for some from 128 to 255.
+ */
+fun headerTypeId(cargo: ByteArray): Int = Bytes.readShort(cargo, 0) and 0xFFF
 
 @Entity(
     tableName = HistoryLogTable,
@@ -34,7 +42,7 @@ class HistoryLogItem(
     constructor(message: HistoryLog, addedTime: LocalDateTime = LocalDateTime.now()) : this(
         seqId=message.sequenceNum,
         pumpSid=0,
-        typeId=message.typeId(),
+        typeId=headerTypeId(message.cargo),
         cargo=message.cargo,
         pumpTimeSec=message.pumpTimeSec,
         pumpTime=LocalDateTime.ofInstant(message.pumpTimeSecInstant, ZoneId.systemDefault()),
@@ -57,14 +65,11 @@ class HistoryLogItem(
             return it
         }
         val cachedObj = try {
-            val historyLogClass = HistoryLogParser.LOG_MESSAGE_IDS[typeId]
-            if (historyLogClass != null) {
-                val historyLog = historyLogClass.getDeclaredConstructor().newInstance()
-                historyLog.parse(cargo)
-                historyLog
-            } else {
-                HistoryLogParser.parse(cargo)
-            }
+            // HistoryLogParser.parse would read a type it has no class for as the one with its low byte.
+            val historyLogClass = HistoryLogParser.LOG_MESSAGE_IDS[typeId] ?: UnknownHistoryLog::class.java
+            val historyLog = historyLogClass.getDeclaredConstructor().newInstance()
+            historyLog.parse(cargo)
+            historyLog
         } catch (_: Exception) {
             HistoryLogParser.parse(cargo)
         }
