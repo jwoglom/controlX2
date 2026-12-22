@@ -73,15 +73,6 @@ const val CacheSeconds = 30
 private const val FirstReconnectDelayMs = 2_000L
 private const val MaxReconnectDelayMs = 60_000L
 
-/** Failed connections that need the user, to pair again: trying again by itself cannot fix them. */
-private val PairingFailures = setOf(
-    HciStatus.AUTHENTICATION_FAILURE,
-    HciStatus.PIN_OR_KEY_MISSING,
-    HciStatus.PAIRING_NOT_ALLOWED,
-    HciStatus.INSUFFICIENT_SECURITY,
-    HciStatus.CONNECTION_REJECTED_SECURITY_REASONS,
-)
-
 /**
  * Handler for pump communication. Manages the TandemPump connection lifecycle,
  * message routing, response caching, and bolus command handling.
@@ -147,42 +138,34 @@ class PumpCommHandler(
         }
     }
 
-    // PumpX2 reconnects by itself after most disconnects, but in the cases of needsReconnect it only
-    // reports the error, so the next attempt starts here. These run on this handler's thread.
+    // PumpX2 reconnects by itself after a disconnect or a failed connection, but in the case of
+    // needsReconnect it only reports the error, so the next attempt starts here. These run on this
+    // handler's thread.
     private var reconnectDelayMs = FirstReconnectDelayMs
     private var pumpCommStopped = false
-    private val reconnectTask = Runnable {
-        Timber.i("pumpCommHandler: trying the pump again")
-        // The same TandemBluetoothHandler: it is one per process and keeps its first Pump. It
-        // ignores this if a connection is already pending or up.
-        tandemBTHandler.startScan()
-    }
+    private val reconnectTask = Runnable { reconnectIfDisconnected() }
 
-    private fun needsReconnect(error: TandemError): Boolean {
-        val extra = error.extra.orEmpty()
-        return when (error) {
-            TandemError.BT_CONNECTION_FAILED -> PairingFailures.none { extra.contains(it.name) }
-            // PumpX2 also reports this when a paired pump keeps dropping before it answers sign-on.
-            TandemError.PAIRING_PROMPT_NOT_ACCEPTED_YET -> extra.contains("bondState=BONDED")
-            else -> false
-        }
-    }
+    /** PumpX2 also reports a missed pairing prompt when a paired pump keeps dropping before it answers sign-on. */
+    private fun needsReconnect(error: TandemError): Boolean =
+        error == TandemError.PAIRING_PROMPT_NOT_ACCEPTED_YET && error.extra.orEmpty().contains("bondState=BONDED")
 
     private fun reconnectAfterFailure() {
         if (pumpCommStopped) return
-        Timber.i("pumpCommHandler: connection failed, trying again in $reconnectDelayMs ms")
+        Timber.i("pumpCommHandler: pump dropped before sign-on, trying again in $reconnectDelayMs ms")
         removeCallbacks(reconnectTask)
         postDelayed(reconnectTask, reconnectDelayMs)
         reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(MaxReconnectDelayMs)
     }
 
-    private fun reconnectNowIfDisconnected() {
+    private fun reconnectIfDisconnected() {
         if (pumpCommStopped || !this::pump.isInitialized) return
         // Not whether it is saved: PumpX2 does not report every disconnect, and the old one stays.
+        // With the link up, startScan would leave a scan running until the next disconnect.
         val state = pump.lastPeripheral?.state ?: ConnectionState.DISCONNECTED
         if (state != ConnectionState.DISCONNECTED) return
         removeCallbacks(reconnectTask)
-        reconnectTask.run()
+        Timber.i("pumpCommHandler: trying the pump again")
+        tandemBTHandler.startScan()
     }
 
     private fun resetReconnect() {
@@ -768,7 +751,7 @@ class PumpCommHandler(
                         pump.lastPeripheral?.name!!.toByteArray()
                     )
                 } else {
-                    reconnectNowIfDisconnected() // asked each time the watch app opens
+                    reconnectIfDisconnected() // asked each time the watch app opens
                 }
             }
             CommServiceCodes.SEND_PUMP_PAIRING_MESSAGE.ordinal -> {

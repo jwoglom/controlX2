@@ -482,9 +482,9 @@ class CommServiceIntegrationTest {
         )
     }
 
-    // PumpX2 reconnects by itself after most disconnects, but after a failed connection, or a third
-    // drop before the pump answers its sign-on, it only reports an error, so the service has
-    // to start the next attempt.
+    // PumpX2 reconnects by itself after a disconnect or a failed connection, but after a third drop
+    // before the pump answers its sign-on it only reports an error, so the service has to start the
+    // next attempt.
 
     private fun startServiceAndLosePump() {
         prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
@@ -493,16 +493,12 @@ class CommServiceIntegrationTest {
         clearAttempts()
     }
 
-    private fun failConnection(status: HciStatus = HciStatus.UNKNOWN_STATUS_CODE) {
-        capturedPump!!.onPumpCriticalError(mockPeripheral, TandemError.BT_CONNECTION_FAILED.withExtra("status: $status"))
-        Thread.sleep(50)
-    }
-
     /**
      * The pump links again but drops before it signs on, and PumpX2 pauses without reporting the
      * disconnect, so the service still holds the old link.
      */
-    private fun pauseBeforeSignOn(bondState: String) {
+    private fun pauseBeforeSignOn(bondState: String = "BONDED") {
+        every { mockPeripheral.state } returns ConnectionState.CONNECTED
         Packetize.txId.increment() // so the service leaves signing on to another app, and sends the mock nothing
         try {
             capturedPump!!.onInitialPumpConnection(mockPeripheral)
@@ -525,10 +521,10 @@ class CommServiceIntegrationTest {
     }
 
     @Test
-    fun reconnect_afterEachFailedConnection_triesAgain_waitingLongerUpToAMinute() {
+    fun reconnect_eachTimeAPairedPumpDropsBeforeSignOn_triesAgain_waitingLongerUpToAMinute() {
         startServiceAndLosePump()
         for (wait in listOf(2, 4, 8, 16, 32, 60, 60)) {
-            failConnection()
+            pauseBeforeSignOn()
             pass(wait - 1)
             assertAttempts(0)
             pass(2)
@@ -540,33 +536,34 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_onceConnected_dropsThePendingAttempt_andStartsOverFromAShortWait() {
         startServiceAndLosePump()
-        repeat(3) { failConnection(); pass(10) }
-        failConnection()
+        repeat(3) { pauseBeforeSignOn(); pass(10) }
+        pauseBeforeSignOn()
         service.simulateConnectedPump(mockPeripheral)
         clearAttempts()
         pass(70)
         assertAttempts(0)
 
         capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
-        failConnection()
+        pauseBeforeSignOn()
         pass(3)
         assertAttempts(1)
     }
 
     @Test
-    fun reconnect_afterAPairingFailure_waitsForTheUser() {
+    fun reconnect_afterAFailedConnection_leavesTheRetryToPumpX2() {
         startServiceAndLosePump()
-        failConnection(HciStatus.AUTHENTICATION_FAILURE)
+        capturedPump!!.onPumpCriticalError(mockPeripheral, TandemError.BT_CONNECTION_FAILED.withExtra("status: ERROR"))
         pass(70)
         assertAttempts(0)
     }
 
     @Test
-    fun reconnect_whenAPairedPumpStopsAnsweringSignOn_triesAgain() {
+    fun reconnect_ifTheLinkIsUpAgainWhenTheWaitEnds_leavesItAlone() {
         startServiceAndLosePump()
-        pauseBeforeSignOn("BONDED")
-        pass(3)
-        assertAttempts(1)
+        pauseBeforeSignOn()
+        every { mockPeripheral.state } returns ConnectionState.CONNECTED
+        pass(70)
+        assertAttempts(0)
     }
 
     @Test
@@ -583,7 +580,6 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_openingTheApp_triesAtOnce() {
         startServiceAndLosePump()
-        failConnection(HciStatus.AUTHENTICATION_FAILURE)
         sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
         Thread.sleep(100)
         assertAttempts(1)
@@ -601,11 +597,11 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_afterTheConnectionIsStopped_neverTries() {
         startServiceAndLosePump()
-        failConnection()
+        pauseBeforeSignOn()
         sendMessage(MessagePaths.TO_SERVER_STOP_COMM, "invalid_pairing_code")
         Thread.sleep(100)
         sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
-        failConnection()
+        pauseBeforeSignOn()
         pass(70)
         assertAttempts(0)
     }
@@ -613,7 +609,7 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_afterTheServiceEnds_neverTries() {
         startServiceAndLosePump()
-        failConnection()
+        pauseBeforeSignOn()
         serviceController.destroy()
         Thread.sleep(100)
         pass(70)
