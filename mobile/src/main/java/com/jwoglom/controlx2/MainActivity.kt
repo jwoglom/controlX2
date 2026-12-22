@@ -938,7 +938,8 @@ class MainActivity : ComponentActivity() {
                     val tdiMethod = message.javaClass.getMethod("getTotalDailyInsulin")
                     dataStore.controlIQEnabled.value = closedLoopMethod.invoke(message) as Boolean
                     dataStore.controlIQWeight.value = weightMethod.invoke(message) as Int
-                    dataStore.controlIQTotalDailyInsulin.value = tdiMethod.invoke(message) as Int
+                    // pumpX2 reads this byte as signed, so 128 units and up arrive negative.
+                    dataStore.controlIQTotalDailyInsulin.value = (tdiMethod.invoke(message) as Int) and 0xFF
                 } catch (e: Exception) {
                     Timber.w(e, "Failed to extract CIQ info fields")
                 }

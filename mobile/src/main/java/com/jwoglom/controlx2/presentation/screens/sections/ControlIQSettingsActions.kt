@@ -162,10 +162,8 @@ fun ControlIQSettingsActions(
     }
 
     // Control-IQ settings state
-    var showChangeControlIQDialog by remember { mutableStateOf(false) }
-    var ciqEnabled by remember { mutableStateOf(false) }
-    var weightText by remember { mutableStateOf("") }
-    var tdiText by remember { mutableStateOf("") }
+    // What the pump held when the dialog opened, or null while it is closed.
+    var ciqBeforeEdit by remember { mutableStateOf<ControlIQSettings?>(null) }
 
     // Sleep schedule edit state
     var showEditSleepScheduleDialog by remember { mutableStateOf(false) }
@@ -177,11 +175,15 @@ fun ControlIQSettingsActions(
     var sleepEndMin by remember { mutableStateOf("") }
     var sleepDays by remember { mutableStateOf("") }
 
-    // Populate from current values
-    LaunchedEffect(controlIQEnabled.value, controlIQWeight.value, controlIQTotalDailyInsulin.value) {
-        controlIQEnabled.value?.let { ciqEnabled = it }
-        controlIQWeight.value?.let { weightText = it.toString() }
-        controlIQTotalDailyInsulin.value?.let { tdiText = it.toString() }
+    fun openChangeControlIQDialog() {
+        val enabled = controlIQEnabled.value
+        val weight = controlIQWeight.value
+        val tdi = controlIQTotalDailyInsulin.value
+        if (enabled == null || weight == null || tdi == null) {
+            Toast.makeText(context, "Control-IQ settings are still loading", Toast.LENGTH_SHORT).show()
+            return
+        }
+        ciqBeforeEdit = ControlIQSettings(enabled, weightInPounds(weight, controlIQWeightUnit.value), tdi)
     }
 
     Box(
@@ -222,9 +224,7 @@ fun ControlIQSettingsActions(
                             Text(controlIQSummaryText)
                         },
                         leadingContent = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                        modifier = Modifier.clickable {
-                            showChangeControlIQDialog = true
-                        }
+                        modifier = Modifier.clickable { openChangeControlIQDialog() }
                     )
                     Divider()
                 }
@@ -304,64 +304,18 @@ fun ControlIQSettingsActions(
     }
 
     // Change Control-IQ Settings Dialog
-    if (showChangeControlIQDialog) {
-        AlertDialog(
-            onDismissRequest = { showChangeControlIQDialog = false },
-            title = { Text("Change Control-IQ Settings") },
-            text = {
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Enabled", modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = ciqEnabled,
-                            onCheckedChange = { ciqEnabled = it }
-                        )
-                    }
-                    OutlinedTextField(
-                        value = weightText,
-                        onValueChange = { weightText = it },
-                        label = { Text("Weight (lbs)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = tdiText,
-                        onValueChange = { tdiText = it },
-                        label = { Text("Total Daily Insulin (units)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+    ciqBeforeEdit?.let { before ->
+        ChangeControlIQSettingsDialog(
+            before = before,
+            onDismiss = { ciqBeforeEdit = null },
+            onApply = { request ->
+                ciqBeforeEdit = null
+                sendPumpCommands(SendType.STANDARD, listOf(request))
+                refreshScope.launch {
+                    delay(500)
+                    refresh()
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val weight = weightText.toIntOrNull()
-                    val tdi = tdiText.toIntOrNull()
-                    if (weight != null && tdi != null) {
-                        sendPumpCommands(
-                            SendType.STANDARD,
-                            listOf(ChangeControlIQSettingsRequest(ciqEnabled, weight, tdi))
-                        )
-                        showChangeControlIQDialog = false
-                        refreshScope.launch {
-                            delay(500)
-                            refresh()
-                        }
-                    } else {
-                        Toast.makeText(context, "Please enter valid numbers", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    Text("Apply")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showChangeControlIQDialog = false }) {
-                    Text("Cancel")
-                }
-            }
         )
     }
 
@@ -466,6 +420,77 @@ fun ControlIQSettingsActions(
             }
         )
     }
+}
+
+/** Holds its own edits, so one that was cancelled is never sent with a later one. */
+@Composable
+internal fun ChangeControlIQSettingsDialog(
+    before: ControlIQSettings,
+    onDismiss: () -> Unit,
+    onApply: (ChangeControlIQSettingsRequest) -> Unit,
+) {
+    val context = LocalContext.current
+    var ciqEnabled by remember { mutableStateOf(before.enabled) }
+    var weightText by remember { mutableStateOf(before.weightLbs.toString()) }
+    var tdiText by remember { mutableStateOf(before.totalDailyInsulin.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change Control-IQ Settings") },
+        text = {
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Enabled", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = ciqEnabled,
+                        onCheckedChange = { ciqEnabled = it }
+                    )
+                }
+                OutlinedTextField(
+                    value = weightText,
+                    onValueChange = { weightText = it },
+                    label = { Text("Weight (lbs)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = tdiText,
+                    onValueChange = { tdiText = it },
+                    label = { Text("Total Daily Insulin (units)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val weight = weightText.toIntOrNull()
+                val tdi = tdiText.toIntOrNull()
+                if (weight != null && tdi != null) {
+                    val after = ControlIQSettings(ciqEnabled, weight, tdi)
+                    val error = controlIQSettingsError(before, after)
+                    val request = changeControlIQSettingsRequest(before, after)
+                    when {
+                        error != null -> Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                        request != null -> onApply(request)
+                        else -> onDismiss()
+                    }
+                } else {
+                    Toast.makeText(context, "Please enter valid numbers", Toast.LENGTH_SHORT).show()
+                }
+            }) {
+                Text("Apply")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 val controlIQSettingsCommands = listOf(
