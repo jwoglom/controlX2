@@ -3,6 +3,7 @@ package com.jwoglom.controlx2.util
 import android.util.LruCache
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
+import com.jwoglom.controlx2.db.historylog.headerTypeId
 import com.jwoglom.controlx2.pump.PumpHistoryLogFetcher
 import com.jwoglom.controlx2.pump.PumpSession
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogRequest
@@ -215,7 +216,7 @@ class HistoryLogFetcher(
             val item = HistoryLogItem(
                 seqId = log.sequenceNum,
                 pumpSid = pumpSid,
-                typeId = log.typeId(),
+                typeId = headerTypeId(log.cargo),
                 cargo = log.cargo,
                 pumpTimeSec = log.pumpTimeSec,
                 pumpTime = LocalDateTime.ofInstant(log.pumpTimeSecInstant, ZoneId.systemDefault()),
