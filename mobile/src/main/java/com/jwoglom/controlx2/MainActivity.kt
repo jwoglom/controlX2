@@ -74,6 +74,7 @@ import com.jwoglom.pumpx2.pump.messages.calculator.BolusCalcUnits
 import com.jwoglom.pumpx2.pump.messages.calculator.BolusParameters
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.models.NotificationBundle
+import com.jwoglom.pumpx2.pump.messages.models.PairingCodeType
 import com.jwoglom.pumpx2.pump.messages.models.StatusMessage
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteBgEntryRequest
@@ -211,6 +212,17 @@ class MainActivity : ComponentActivity() {
         } else {
             // Default to mg/dL if not set
             dataStore.glucoseUnitPreference.value = GlucoseUnit.MGDL
+        }
+
+        // Only the pump-finder UI sets setupPairingCodeType. A standard-mode
+        // start that never ran the finder (a pump transfer, or a restart midway
+        // through setup) would otherwise leave PumpSetup with no pairing-code
+        // field if the pump asks for a code.
+        if (dataStore.setupPairingCodeType.value == null) {
+            Prefs(applicationContext).pumpFinderPairingCodeType()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { PairingCodeType.fromLabel(it) }
+                ?.let { dataStore.setupPairingCodeType.value = it }
         }
 
         // Always initialize MessageBus (factory handles Play Services fallback internally)
@@ -424,16 +436,21 @@ class MainActivity : ComponentActivity() {
         val numCarbs = params.carbsGrams
         val bgValue = params.glucoseMgdl
 
-        val bolusTypes = mutableListOf(BolusDeliveryHistoryLog.BolusType.FOOD2)
+        // pumpX2 1.9.3 renamed BolusType's bits (FOOD1=1/CORRECTION=2/FOOD2=8 became
+        // NOW=1/LATER=2/CORRECTION=8). These names are picked to keep the bitmask sent
+        // to the pump byte-for-byte what it was (base 8, +1 with carbs, +2 with a
+        // correction), which matches captures of Tandem's own app. They do not
+        // describe the bolus; revisit the bitmask itself separately.
+        val bolusTypes = mutableListOf(BolusDeliveryHistoryLog.BolusType.CORRECTION) // bit 8, formerly FOOD2
 
         val foodVolume = InsulinUnit.from1To1000(unitBreakdown.fromCarbs)
         if (foodVolume > 0) {
-            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.FOOD1)
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.NOW) // bit 1, formerly FOOD1
         }
 
         var corrVolume = InsulinUnit.from1To1000(unitBreakdown.fromBG) + InsulinUnit.from1To1000(unitBreakdown.fromIOB)
         if (corrVolume > 0) {
-            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.CORRECTION)
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.LATER) // bit 2, formerly CORRECTION
         } else {
             corrVolume = 0 // negative correction volume is not passed through
         }
