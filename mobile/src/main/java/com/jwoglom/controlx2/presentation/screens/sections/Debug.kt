@@ -280,6 +280,7 @@ fun Debug(
                                     !m.startsWith("historyLog.") &&
                                     !m.contains("FactoryResetRequest") &&
                                     !m.contains("FactoryResetBRequest") &&
+                                    !m.contains("HistoryLogEraseRequest") &&
                                     !m.contains("Nonexistent", ignoreCase = true)
                             }.collect(Collectors.toList())
 
