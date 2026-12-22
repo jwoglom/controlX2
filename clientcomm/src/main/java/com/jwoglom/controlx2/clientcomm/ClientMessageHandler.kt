@@ -3,6 +3,7 @@ package com.jwoglom.controlx2.clientcomm
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
 import com.jwoglom.controlx2.shared.enums.GlucoseUnit
+import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBatteryAbstractResponse
@@ -13,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.time.Clock
 import java.time.Instant
 
 /**
@@ -27,7 +29,10 @@ class ClientMessageHandler(
     private val stateStore: ClientStateStore,
     private val sideEffects: ClientSideEffects,
     private val scope: CoroutineScope,
+    private val clock: Clock = Clock.systemUTC(),
 ) {
+    private var lastCgmReadingTime: Pair<Long, Instant>? = null
+
     /**
      * Route an incoming message by path. Called from a MessageBus listener.
      */
@@ -86,10 +91,26 @@ class ClientMessageHandler(
             is CurrentEGVGuiDataResponse -> {
                 stateStore.updateCgmReading(
                     "${message.cgmReading}",
-                    Dates.fromJan12008EpochSecondsToDate(message.bgReadingTimestampSeconds)
+                    cgmReadingTime(message.bgReadingTimestampSeconds)
                 )
                 sideEffects.onPumpDataUpdated("cgmReading")
             }
         }
+    }
+
+    /**
+     * A reading the pump repeats keeps its first time: converted again in the hour that
+     * repeats in autumn, an old reading could come out as current.
+     */
+    private fun cgmReadingTime(pumpTimeSeconds: Long): Instant {
+        lastCgmReadingTime?.let { (seconds, time) ->
+            if (seconds == pumpTimeSeconds) return time
+        }
+        val time = pumpTimeToLocalTz(
+            Dates.fromJan12008EpochSecondsToDate(pumpTimeSeconds),
+            clock.instant(),
+        )
+        lastCgmReadingTime = Pair(pumpTimeSeconds, time)
+        return time
     }
 }
