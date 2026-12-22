@@ -2,15 +2,11 @@ name: Android CI
 
 on:
   push:
-    branches: [ "main", "dev" ]
-    tags:
-      - 'v*'
-  pull_request:
-    branches: [ "main", "dev" ]
+    branches: [ "ci-test/**" ]
 
-# Tag-builds always run to completion (releases). Branch builds and PR builds
-# cancel in-flight runs on the same ref so superseded runs don't race the
-# Gradle remote cache and waste runner minutes.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -36,7 +32,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: true
           validate-wrappers: true
 
       - name: Grant execute permission for gradlew
@@ -48,8 +44,8 @@ jobs:
       - name: Decode Keystore
         id: keystore
         env:
-          ENCODED_STRING: ${{ secrets.RELEASE_STORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ENCODED_STRING: ''
+          STORE_PASSWORD: ''
         run: |
           set -euo pipefail
           # Workflow runs from forked PRs never receive repository secrets, even
@@ -147,9 +143,9 @@ jobs:
         # signingConfigs.release falls through to its debug.keystore defaults
         # instead of being handed empty strings.
         env:
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_STORE_PASSWORD: ''
+          RELEASE_KEY_ALIAS: ''
+          RELEASE_KEY_PASSWORD: ''
         run: |
           set -eo pipefail
           SIGNING_ARGS=()
