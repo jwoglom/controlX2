@@ -276,9 +276,8 @@ class XdripMessageDispatcherTest {
         // show up shifted forward by that offset (e.g. an hour ahead in UTC+1/UTC+2).
         val original = TimeZone.getDefault()
         try {
-            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin")) // always ahead of UTC
-            val offsetMillis = TimeZone.getDefault().getOffset(java.util.Date().time)
-            assertTrue("Test zone must be ahead of UTC for this assertion to be meaningful", offsetMillis > 0)
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+            val offsetMillis = 3_600_000L // the bolus below is in March, before summer time
 
             val broadcaster = FakeBroadcaster()
             val dispatcher = XdripMessageDispatcher(
