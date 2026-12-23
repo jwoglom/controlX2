@@ -500,7 +500,7 @@ class MainActivity : ComponentActivity() {
             // Extended ("square wave") bolus: totalVolume is the amount delivered now and
             // extendedVolume is delivered linearly over extendedSeconds. The two volumes were
             // pre-resolved (in milliunits) from the same calculated total, so they sum to it.
-            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.EXTENDED)
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.OVERRIDE) // bit 4, formerly EXTENDED
             InitiateBolusRequest(
                 extended.nowMilliUnits,
                 bolusId,
