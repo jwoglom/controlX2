@@ -7,7 +7,8 @@ import org.junit.Test
 /**
  * Pins the bits that sendServiceBolusRequest (phone and watch MainActivity) puts
  * in InitiateBolusRequest's bolus type bitmask. pumpX2 has renamed these enum
- * values before (FOOD2 -> CORRECTION, FOOD1 -> NOW, CORRECTION -> LATER in 1.9.3)
+ * values before (FOOD2 -> CORRECTION, FOOD1 -> NOW, CORRECTION -> LATER,
+ * EXTENDED -> OVERRIDE in 1.9.3)
  * without changing the bits ControlX2 means to send; a future renumbering must
  * fail here instead of silently changing what goes to the pump.
  */
@@ -30,5 +31,11 @@ class BolusTypeBitmaskTest {
     @Test
     fun carbsAndCorrection() {
         assertEquals(11, BolusType.toBitmask(BolusType.CORRECTION, BolusType.NOW, BolusType.LATER))
+    }
+
+    @Test
+    fun extendedAddsBit4() {
+        // 12 is what Tandem's own app sends for an extended bolus in pumpX2's captures.
+        assertEquals(12, BolusType.toBitmask(BolusType.CORRECTION, BolusType.OVERRIDE))
     }
 }
