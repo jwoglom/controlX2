@@ -103,7 +103,8 @@ class CGMReadingComplicationDataSourceService : SuspendingComplicationDataSource
                 ).build()
                 title = null
             }
-            duration.seconds >= OldDataThresholdSeconds -> {
+            // A reading dated well ahead of now has an unknown age, so it isn't shown as current.
+            duration.abs().seconds >= OldDataThresholdSeconds -> {
                 displayType = "oldData"
                 text = PlainComplicationText.Builder(
                     text = cgmLabel
@@ -111,10 +112,14 @@ class CGMReadingComplicationDataSourceService : SuspendingComplicationDataSource
                 monochromaticImage = MonochromaticImage.Builder(
                     image = Icon.createWithResource(this, R.drawable.bolus_x)
                 ).build()
-                title = TimeDifferenceComplicationText.Builder(
-                    style = TimeDifferenceStyle.SHORT_DUAL_UNIT,
-                    countUpTimeReference = CountUpTimeReference(readingPair.second),
-                ).build()
+                title = if (duration.isNegative) {
+                    PlainComplicationText.Builder(text = "?").build()
+                } else {
+                    TimeDifferenceComplicationText.Builder(
+                        style = TimeDifferenceStyle.SHORT_DUAL_UNIT,
+                        countUpTimeReference = CountUpTimeReference(readingPair.second),
+                    ).build()
+                }
             }
             else -> {
                 displayType = "normal"

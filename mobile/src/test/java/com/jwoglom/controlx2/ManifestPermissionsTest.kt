@@ -55,6 +55,7 @@ class ManifestPermissionsTest {
             "android.permission.INTERNET",
             // Merged in by libraries at every SDK
             "android.permission.BLUETOOTH_ADVERTISE", // blessed-android
+            "android.permission.ACCESS_NETWORK_STATE", // play-services-code-scanner, via datatransport
             "com.jwoglom.controlx2.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", // androidx.core
         )
 

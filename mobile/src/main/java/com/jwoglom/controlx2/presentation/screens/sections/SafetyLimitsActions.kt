@@ -211,7 +211,7 @@ fun SafetyLimitsActions(
                                 Text(
                                     "Current: ${InsulinUnit.from1000To1(basal.basalLimit)} U/hr\n" +
                                     "Default: ${InsulinUnit.from1000To1(basal.basalLimitDefault)} U/hr\n" +
-                                    "Range: 1 - 15 U/hr"
+                                    "Range: 0.2 - 15 U/hr"
                                 )
                             } else {
                                 Text("Loading...")
@@ -295,7 +295,7 @@ fun SafetyLimitsActions(
                 OutlinedTextField(
                     value = maxBasalText,
                     onValueChange = { maxBasalText = it },
-                    label = { Text("Max basal rate (U/hr, 1-15)") },
+                    label = { Text("Max basal rate (U/hr, 0.2-15)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -316,7 +316,7 @@ fun SafetyLimitsActions(
                                 refresh()
                             }
                         } else {
-                            Toast.makeText(context, "Must be between 1 and 15 U/hr", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Must be between 0.2 and 15 U/hr", Toast.LENGTH_SHORT).show()
                         }
                     } else {
                         Toast.makeText(context, "Please enter a valid number", Toast.LENGTH_SHORT).show()

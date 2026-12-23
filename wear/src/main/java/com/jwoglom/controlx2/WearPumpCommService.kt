@@ -653,6 +653,7 @@ class WearPumpCommService : Service(), CommServiceCallbacks {
     override fun onDestroy() {
         super.onDestroy()
         pumpCommHandler?.stopHistoryLogSyncWorker()
+        pumpCommHandler?.apply { post { stopReconnecting() } }
         scope.cancel()
         messageBus.close()
         try {

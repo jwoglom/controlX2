@@ -51,6 +51,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogStreamResp
 import com.jwoglom.pumpx2.pump.messages.response.qualifyingEvent.QualifyingEvent
 import com.jwoglom.pumpx2.shared.Hex
 import com.welie.blessed.BluetoothPeripheral
+import com.welie.blessed.ConnectionState
 import com.welie.blessed.HciStatus
 import com.welie.blessed.WriteType
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,9 @@ import java.util.UUID
 import java.util.function.Supplier
 
 const val CacheSeconds = 30
+
+private const val FirstReconnectDelayMs = 2_000L
+private const val MaxReconnectDelayMs = 60_000L
 
 /**
  * Handler for pump communication. Manages the TandemPump connection lifecycle,
@@ -132,6 +136,47 @@ class PumpCommHandler(
         } finally {
             pump.shutdownLatch = null
         }
+    }
+
+    // PumpX2 reconnects by itself after a disconnect or a failed connection, but in the case of
+    // needsReconnect it only reports the error, so the next attempt starts here. These run on this
+    // handler's thread.
+    private var reconnectDelayMs = FirstReconnectDelayMs
+    private var pumpCommStopped = false
+    private val reconnectTask = Runnable { reconnectIfDisconnected() }
+
+    /** PumpX2 also reports a missed pairing prompt when a paired pump keeps dropping before it answers sign-on. */
+    private fun needsReconnect(error: TandemError): Boolean =
+        error == TandemError.PAIRING_PROMPT_NOT_ACCEPTED_YET && error.extra.orEmpty().contains("bondState=BONDED")
+
+    private fun reconnectAfterFailure() {
+        if (pumpCommStopped) return
+        Timber.i("pumpCommHandler: pump dropped before sign-on, trying again in $reconnectDelayMs ms")
+        removeCallbacks(reconnectTask)
+        postDelayed(reconnectTask, reconnectDelayMs)
+        reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(MaxReconnectDelayMs)
+    }
+
+    private fun reconnectIfDisconnected() {
+        if (pumpCommStopped || !this::pump.isInitialized) return
+        // Not whether it is saved: PumpX2 does not report every disconnect, and the old one stays.
+        // With the link up, startScan would leave a scan running until the next disconnect.
+        val state = pump.lastPeripheral?.state ?: ConnectionState.DISCONNECTED
+        if (state != ConnectionState.DISCONNECTED) return
+        removeCallbacks(reconnectTask)
+        Timber.i("pumpCommHandler: trying the pump again")
+        tandemBTHandler.startScan()
+    }
+
+    private fun resetReconnect() {
+        removeCallbacks(reconnectTask)
+        reconnectDelayMs = FirstReconnectDelayMs
+    }
+
+    /** Ends the attempts to reconnect, as when the service ends. Call it on this handler's thread. */
+    fun stopReconnecting() {
+        pumpCommStopped = true
+        resetReconnect()
     }
 
     @VisibleForTesting
@@ -447,6 +492,7 @@ class PumpCommHandler(
             this@PumpCommHandler.currentSession = session
 
             isConnected = true
+            post { resetReconnect() }
             Timber.i("service initializeConnection: $this")
             callbacks.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_CONNECTED,
                 peripheral.name!!.toByteArray()
@@ -555,6 +601,7 @@ class PumpCommHandler(
                 }
             } ?: com.jwoglom.controlx2.shared.util.SendType.STANDARD
             reason?.let { callbacks.onPumpCriticalError(it, source = source) }
+            if (reason != null && needsReconnect(reason)) post { reconnectAfterFailure() }
             // No toast: pump-critical-errors are surfaced inline by the setup screen, classified
             // into TRANSIENT/ACTIONABLE/FATAL tiers — see PumpCriticalErrorClassifier.
             reason?.let { err ->
@@ -677,6 +724,7 @@ class PumpCommHandler(
                         .withPairingCodeType(pairingCodeType)
 
                     pump = Pump(cfg)
+                    pumpCommStopped = false
                     tandemBTHandler =
                         TandemBluetoothHandler.getInstance(callbacks.getApplicationContext(), pump, null)
                 } catch (e: SecurityException) {
@@ -694,6 +742,7 @@ class PumpCommHandler(
                 }
             }
             CommServiceCodes.STOP_PUMP_COMM.ordinal -> {
+                stopReconnecting()
                 tandemBTHandler.stop()
             }
             CommServiceCodes.CHECK_PUMP_CONNECTED.ordinal -> {
@@ -701,6 +750,8 @@ class PumpCommHandler(
                     callbacks.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_CONNECTED,
                         pump.lastPeripheral?.name!!.toByteArray()
                     )
+                } else {
+                    reconnectIfDisconnected() // asked each time the watch app opens
                 }
             }
             CommServiceCodes.SEND_PUMP_PAIRING_MESSAGE.ordinal -> {

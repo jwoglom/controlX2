@@ -3,17 +3,31 @@ package com.jwoglom.controlx2.shared.util
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset.UTC
 import java.time.temporal.ChronoField
 import java.time.temporal.TemporalField
-import java.util.*
 import kotlin.math.abs
 import kotlin.time.DurationUnit
 
-fun pumpTimeToLocalTz(time: Instant): Instant {
-    val offsetSeconds = TimeZone.getDefault().getOffset(Date().time) / 1000
-    return time.minusSeconds(offsetSeconds.toLong())
+/**
+ * Converts a pump timestamp to the real instant it happened at.
+ *
+ * The pump reports its local clock as if it were UTC, so that clock reading is
+ * interpreted in the phone's time zone, using the zone's rules for that date.
+ * A reading the clock skips in spring moves forward by the size of the skip.
+ */
+fun pumpTimeToLocalTz(time: Instant, now: Instant = Instant.now()): Instant {
+    val local = LocalDateTime.ofInstant(time, UTC).atZone(ZoneId.systemDefault())
+    val later = local.withLaterOffsetAtOverlap().toInstant()
+    // An hour repeats in autumn: use its second pass unless that is still ahead.
+    // The margin keeps a pump clock that runs a little fast on the right pass.
+    return if (later.isAfter(now.plus(Duration.ofMinutes(15)))) {
+        local.withEarlierOffsetAtOverlap().toInstant()
+    } else {
+        later
+    }
 }
 
 fun shortTimeAgo(

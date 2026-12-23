@@ -280,6 +280,7 @@ fun Debug(
                                     !m.startsWith("historyLog.") &&
                                     !m.contains("FactoryResetRequest") &&
                                     !m.contains("FactoryResetBRequest") &&
+                                    !m.contains("HistoryLogEraseRequest") &&
                                     !m.contains("Nonexistent", ignoreCase = true)
                             }.collect(Collectors.toList())
 
@@ -1285,7 +1286,7 @@ fun triggerInitiateBolusRequestDialog(
                         InitiateBolusRequest(
                             numUnits.toLong(),
                             bolusId,
-                            BolusDeliveryHistoryLog.BolusType.toBitmask(BolusDeliveryHistoryLog.BolusType.FOOD2),
+                            BolusDeliveryHistoryLog.BolusType.toBitmask(BolusDeliveryHistoryLog.BolusType.CORRECTION), // bit 8, formerly FOOD2
                             0L,
                             0L,
                             0,

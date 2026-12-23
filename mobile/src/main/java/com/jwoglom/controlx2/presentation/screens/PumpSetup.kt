@@ -19,12 +19,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,9 +67,17 @@ import com.jwoglom.controlx2.presentation.components.input.ShortPairingCodeInput
 import com.jwoglom.controlx2.presentation.navigation.Screen
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.shared.util.determinePumpModel
+import com.jwoglom.controlx2.shared.FeatureFlag
 import com.jwoglom.controlx2.shared.util.triggerAppReload
+import com.jwoglom.controlx2.util.PumpTransferCodec
+import com.jwoglom.controlx2.util.PumpTransferMode
+import com.jwoglom.controlx2.util.PumpTransferPayload
+import com.jwoglom.controlx2.util.applyPumpTransfer
+import com.jwoglom.controlx2.util.isMobiModelName
+import com.jwoglom.controlx2.util.scanPumpTransferCode
 import com.jwoglom.pumpx2.pump.messages.models.KnownDeviceModel
 import com.jwoglom.pumpx2.pump.messages.models.PairingCodeType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import com.jwoglom.controlx2.shared.MessagePaths
@@ -89,6 +101,8 @@ fun PumpSetup(
     }) }
 
     var showAdvancedPairingSettings by remember { mutableStateOf(false) }
+    var showSetupOptionsMenu by remember { mutableStateOf(false) }
+    var pendingTransfer by remember { mutableStateOf<PumpTransferPayload?>(null) }
     var pumpStateStatus by remember { mutableStateOf<String?>(null) }
     var pumpStateJson by remember { mutableStateOf(PumpState.exportState(context)) }
 
@@ -114,13 +128,34 @@ fun PumpSetup(
     DialogScreen(
         "Pump Setup",
         actionContent = {
-            IconButton(onClick = {
-                showAdvancedPairingSettings = true
-            }) {
-                Icon(
-                    Icons.Filled.Settings,
-                    contentDescription = null,
-                )
+            Box {
+                IconButton(onClick = {
+                    showSetupOptionsMenu = true
+                }) {
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = "Setup options",
+                    )
+                }
+                DropdownMenu(
+                    expanded = showSetupOptionsMenu,
+                    onDismissRequest = { showSetupOptionsMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Advanced pairing") },
+                        onClick = {
+                            showSetupOptionsMenu = false
+                            showAdvancedPairingSettings = true
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Feature Flags") },
+                        onClick = {
+                            showSetupOptionsMenu = false
+                            navController?.navigate(Screen.FeatureFlags.route)
+                        },
+                    )
+                }
             }
         },
         buttonContent = {
@@ -242,6 +277,43 @@ fun PumpSetup(
     ) {
         item {
             ServiceDisabledMessage(sendMessage = sendMessage)
+        }
+        // Receiving end of a phone-to-phone transfer (see PumpTransfer.kt), behind
+        // the same BTHostSwitch flag as the sending side; it can be turned on from
+        // the setup options menu. Only offered before a pump is chosen; once the
+        // finder hands off to a connection, this phone already has a pump to talk
+        // to. The check sits outside item {} so a hidden row doesn't leave an empty
+        // spaced slot.
+        val transferStages = setOf(
+            PumpSetupStage.WAITING_PUMP_FINDER_INIT,
+            PumpSetupStage.PUMP_FINDER_SEARCHING_FOR_PUMPS,
+            PumpSetupStage.PUMP_FINDER_SELECT_PUMP,
+        )
+        if (FeatureFlag.enabled(context, FeatureFlag.BTHostSwitch) &&
+            setupStage.value in transferStages &&
+            Prefs(context).pumpFinderServiceEnabled()) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Line("Moving from another phone?", modifier = Modifier.weight(1f))
+                    Button(onClick = {
+                        scanPumpTransferCode(
+                            context = context,
+                            onScanned = { text ->
+                                when (val result = PumpTransferCodec.decode(text, System.currentTimeMillis())) {
+                                    is PumpTransferCodec.DecodeResult.Ok -> pendingTransfer = result.payload
+                                    is PumpTransferCodec.DecodeResult.Error ->
+                                        Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onError = { message ->
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            },
+                        )
+                    }) {
+                        Text("Scan transfer code")
+                    }
+                }
+            }
         }
         item {
 
@@ -425,6 +497,47 @@ fun PumpSetup(
                 }
             )
         }
+    }
+
+    pendingTransfer?.let { transfer ->
+        val model = transfer.pumpModelName
+        val isX2 = model?.contains("X2", ignoreCase = true) == true
+        val (title, instruction) = when {
+            // A Mobi only accepts a phone it isn't bonded with while in pairing mode, so a
+            // session continued on a new phone still needs the pairing-mode gesture.
+            transfer.mode == PumpTransferMode.CONTINUE && isMobiModelName(model) ->
+                "Continue pump session?" to "Restarts ControlX2 and guides you through putting the Mobi in pairing mode."
+            transfer.mode == PumpTransferMode.CONTINUE ->
+                "Continue pump session?" to "Keep the pump nearby, then tap Connect."
+            isMobiModelName(model) ->
+                "Pair with Tandem Mobi?" to "Restarts ControlX2 and guides you through putting the Mobi in pairing mode."
+            isX2 ->
+                "Pair with t:slim X2?" to "Open Bluetooth Settings > Pair Device on the pump, then tap Connect and enter the code it shows."
+            else ->
+                "Pair with pump?" to "Put the pump in pairing mode, then tap Connect."
+        }
+        AlertDialog(
+            onDismissRequest = { pendingTransfer = null },
+            title = { Text(title) },
+            text = { Text(instruction) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingTransfer = null
+                    val appContext = context.applicationContext
+                    applyPumpTransfer(appContext, transfer)
+                    coroutineScope.launch(Dispatchers.IO) {
+                        triggerAppReload(appContext)
+                    }
+                }) {
+                    Text("Connect")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTransfer = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 
