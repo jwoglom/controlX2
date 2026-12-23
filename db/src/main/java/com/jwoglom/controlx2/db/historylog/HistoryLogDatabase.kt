@@ -8,6 +8,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.jwoglom.controlx2.db.util.Converters
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
 
 
 @Database(entities = [HistoryLogItem::class], version = 4, exportSchema = false)
@@ -61,12 +62,12 @@ val DbMigration2_3: Migration = object : Migration(2, 3) {
 
 val DbMigration3_4: Migration = object : Migration(3, 4) {
     override fun migrate(database: SupportSQLiteDatabase) {
-        // Up to version 3, typeId was PumpX2's, which is wrong for some records (see headerTypeId).
-        // Relabel those from the record's own header.
+        // PumpX2 before 1.9.5 read some records as another type with the same low byte, and they were
+        // stored under it. Relabel those from the record's own header.
         val mislabeled = mutableListOf<LongArray>()
         database.query("SELECT seqId, pumpSid, typeId, cargo FROM $HistoryLogTable").use {
             while (it.moveToNext()) {
-                val typeId = headerTypeId(it.getBlob(3))
+                val typeId = HistoryLogParser.typeIdOf(it.getBlob(3))
                 if (typeId != it.getInt(2)) {
                     mislabeled.add(longArrayOf(typeId.toLong(), it.getLong(0), it.getLong(1)))
                 }

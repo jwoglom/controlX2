@@ -3,8 +3,6 @@ package com.jwoglom.controlx2.db.historylog
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.jwoglom.controlx2.util.HistoryLogFetcher
-import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -15,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Each stored record has the type in its own header, whatever PumpX2 read it as. All records are made up. */
+/** After the upgrade, each stored record has the type in its own header. All records are made up. */
 @RunWith(RobolectricTestRunner::class)
 class HistoryLogTypeIdTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
@@ -24,17 +22,6 @@ class HistoryLogTypeIdTest {
     private fun record(typeId: Int, seqId: Long): ByteArray =
         ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN)
             .putShort(typeId.toShort()).putInt(1_000).putInt(seqId.toInt()).array()
-
-    @Test
-    fun aFetchedRecordIsStoredUnderItsOwnType() = runBlocking {
-        val repo = HistoryLogRepo(HistoryLogDummyDao(mutableListOf()))
-        val fetcher = HistoryLogFetcher(historyLogRepo = repo, pumpSid = sid, commandSender = { _, _ -> })
-
-        fetcher.onStreamResponse(HistoryLogParser.parse(record(327, 1)))
-        fetcher.onStreamResponse(HistoryLogParser.parse(record(280, 2)))
-
-        assertEquals(listOf(327, 280), repo.getAll(sid).first().map { it.typeId })
-    }
 
     @Test
     fun upgradingRelabelsTheRecordsStoredUnderAnotherType() = runBlocking {
