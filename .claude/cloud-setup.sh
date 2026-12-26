@@ -7,6 +7,8 @@ set -euo pipefail
 
 REPO_ROOT="/home/user/controlX2"
 SDK_ROOT="$REPO_ROOT/.android-sdk"
+# Maven Central rate-limits (HTTP 429) cloud containers; use Google's mirror of it.
+MAVEN_MIRROR="https://maven-central.storage-download.googleapis.com/maven2"
 
 # ── Helper functions ──
 
@@ -117,13 +119,40 @@ EOF
   echo "local.properties written"
 fi
 
+# ── Point Gradle at the Maven Central mirror ──
+# An init script in the Gradle user home, so repo build files and other
+# developers' builds are unaffected. It replaces Maven Central with the mirror
+# rather than keeping Central as a fallback: a 429 is a hard error, so Gradle
+# would never reach the repositories listed after it (e.g. JitPack for PumpX2).
+# The plugin portal redirects to Central, so the mirror is also listed before it.
+GRADLE_INIT_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+mkdir -p "$GRADLE_INIT_DIR"
+cat > "$GRADLE_INIT_DIR/maven-central-mirror.gradle" << EOF
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        google()
+        maven { url = '$MAVEN_MIRROR/' }
+        gradlePluginPortal()
+    }
+}
+settingsEvaluated { settings ->
+    [settings.pluginManagement.repositories, settings.dependencyResolutionManagement.repositories].each { repos ->
+        repos.configureEach { repo ->
+            if (repo instanceof MavenArtifactRepository && repo.url.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+                repo.url = '$MAVEN_MIRROR/'
+            }
+        }
+    }
+}
+EOF
+
 # ── Download Robolectric offline JARs ──
 # Robolectric downloads instrumented Android JARs at test time.
 # mobile/build.gradle enables offline mode when CI=true (set below);
 # we just need the JARs pre-placed in ~/.robolectric/.
 mkdir -p ~/.robolectric
 
-ROBOLECTRIC_REPO="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented"
+ROBOLECTRIC_REPO="$MAVEN_MIRROR/org/robolectric/android-all-instrumented"
 
 if [[ ! -f ~/.robolectric/android-all-instrumented-14-robolectric-10818077-i7.jar ]]; then
   echo "Downloading Robolectric SDK 14 (Android 34) jar..."
