@@ -333,4 +333,31 @@ class XdripMessageDispatcherTest {
             TimeZone.setDefault(original)
         }
     }
+
+    @Test
+    fun onReceiveMessage_unrecognizedBolusStatusCodes_broadcastAsUnknown() {
+        // PumpX2 returns a null enum for codes it doesn't know; this used to NPE.
+        val broadcaster = FakeBroadcaster()
+        val dispatcher = XdripMessageDispatcher(
+            broadcaster = broadcaster,
+            configProvider = {
+                XdripSyncConfig(
+                    enabled = true,
+                    sendCgmSgv = false,
+                    sendPumpDeviceStatus = false,
+                    sendStatusLine = false
+                )
+            }
+        )
+
+        dispatcher.onReceiveMessage(InitiateBolusResponse(0, 77, 99))
+        dispatcher.onReceiveMessage(CurrentBolusStatusResponse(99, 77, 1710001234, 2300, 0, 0))
+
+        val notes = broadcaster.treatmentPayloads.map {
+            JSONArray(it.payload).getJSONObject(0).getString("notes")
+        }
+        assertEquals(2, notes.size)
+        assertTrue(notes[0].contains("status=UNKNOWN(99)"))
+        assertTrue(notes[1].contains("status=UNKNOWN(99)"))
+    }
 }
