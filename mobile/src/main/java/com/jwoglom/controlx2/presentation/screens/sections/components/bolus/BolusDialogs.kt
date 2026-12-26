@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jwoglom.controlx2.shared.util.BOLUS_OUTCOME_UNKNOWN_MESSAGE
+import com.jwoglom.controlx2.shared.util.isOutcomeUnknown
+import com.jwoglom.controlx2.shared.util.statusTypeName
 import com.jwoglom.controlx2.LocalDataStore
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.R
@@ -270,6 +273,7 @@ fun ApprovedDialogRegion(
                 when {
                     bolusInitiateResponse.value != null -> when {
                         bolusInitiateResponse.value!!.wasBolusInitiated() -> "Bolus Initiated"
+                        bolusInitiateResponse.value!!.isOutcomeUnknown() -> "Bolus Status Unknown"
                         else -> "Bolus Rejected by Pump"
                     }
                     else -> "Fetching Bolus Status..."
@@ -320,12 +324,14 @@ fun ApprovedDialogRegion(
                                 else -> when (bolusCurrentResponse.value!!.status) {
                                     CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING -> "is being prepared."
                                     CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING -> "is being delivered."
+                                    null -> "has an unknown status. Check your pump."
                                     else -> "was completed."
                                 }
                             }
                         }"
+                        bolusInitiateResponse.value!!.isOutcomeUnknown() -> BOLUS_OUTCOME_UNKNOWN_MESSAGE
                         else -> "The bolus could not be delivered: ${
-                            bolusInitiateResponse.value?.let { snakeCaseToSpace(it.statusType.toString()) }
+                            bolusInitiateResponse.value?.let { snakeCaseToSpace(it.statusTypeName()) }
                         }"
                     }
                     else -> "The bolus status is unknown. Please check your pump to identify the status of the bolus."
@@ -335,7 +341,8 @@ fun ApprovedDialogRegion(
         dismissButton = {
             val bolusStillActive = bolusCurrentResponse.value?.let {
                 it.bolusId != 0 && (it.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING ||
-                    it.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING)
+                    it.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING ||
+                    it.status == null)
             } ?: false
             if (bolusStillActive) {
                 TextButton(

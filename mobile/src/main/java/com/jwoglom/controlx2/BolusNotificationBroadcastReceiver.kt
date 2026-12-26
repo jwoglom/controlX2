@@ -10,6 +10,10 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import com.jwoglom.controlx2.shared.util.BOLUS_OUTCOME_UNKNOWN_MESSAGE
+import com.jwoglom.controlx2.shared.util.isOutcomeUnknown
+import com.jwoglom.controlx2.shared.util.statusName
+import com.jwoglom.controlx2.shared.util.statusTypeName
 import com.jwoglom.controlx2.pump.bolusBreakdownSuffix
 import com.jwoglom.controlx2.pump.bolusTotalDisplayUnits
 import com.jwoglom.controlx2.pump.confirmBolusRequestBaseNotification
@@ -112,8 +116,9 @@ class BolusNotificationBroadcastReceiver : BroadcastReceiver() {
                                 notifId,
                                 confirmBolusRequestBaseNotification(
                                     context,
-                                    "Bolus Rejected By Pump",
-                                    "The pump reported that it could not initiate the bolus: ${initiateResponse.statusType}"
+                                    if (initiateResponse.isOutcomeUnknown()) "Bolus Status Unknown" else "Bolus Rejected By Pump",
+                                    if (initiateResponse.isOutcomeUnknown()) BOLUS_OUTCOME_UNKNOWN_MESSAGE
+                                    else "The pump reported that it could not initiate the bolus: ${initiateResponse.statusTypeName()}"
                                 )
                             )
                             resetBolusPrefs(context)
@@ -171,7 +176,7 @@ class BolusNotificationBroadcastReceiver : BroadcastReceiver() {
                     getCurrentBolusStatusResponse(intent)?.let { statusResponse ->
                         // Only update notification if status has changed
                         val previousStatus = prefs(context)?.getString("lastBolusStatus", null)
-                        val currentStatus = statusResponse.status.name
+                        val currentStatus = statusResponse.statusName()
                         val previousBolusId = prefs(context)?.getInt("lastBolusId", -1) ?: -1
                         val currentBolusId = statusResponse.bolusId
                         
@@ -197,6 +202,7 @@ class BolusNotificationBroadcastReceiver : BroadcastReceiver() {
                                 currentBolusId == 0 -> "was completed."
                                 statusResponse.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING -> "is being prepared."
                                 statusResponse.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING -> "is being delivered."
+                                statusResponse.status == null -> "has an unknown status. Check your pump."
                                 else -> "was completed."
                             }
                             

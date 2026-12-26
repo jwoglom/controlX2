@@ -1,5 +1,7 @@
 package com.jwoglom.controlx2.sync.xdrip.models
 
+import com.jwoglom.controlx2.shared.util.statusName
+import com.jwoglom.controlx2.shared.util.statusTypeName
 import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
@@ -41,7 +43,7 @@ data class XdripTreatmentPayload(
                 eventType = "Bolus",
                 createdAt = receivedAt.toString(),
                 mills = receivedAt.toEpochMilli(),
-                notes = "ControlX2 bolus initiated bolusId=${response.bolusId} status=${response.statusType}"
+                notes = "ControlX2 bolus initiated bolusId=${response.bolusId} status=${response.statusTypeName()}"
             )
         }
 
@@ -56,7 +58,7 @@ data class XdripTreatmentPayload(
                 createdAt = correctedInstant.toString(),
                 mills = correctedInstant.toEpochMilli(),
                 insulin = InsulinUnit.from1000To1(response.requestedVolume),
-                notes = "ControlX2 bolus status bolusId=${response.bolusId} status=${response.status}"
+                notes = "ControlX2 bolus status bolusId=${response.bolusId} status=${response.statusName()}"
             )
         }
 

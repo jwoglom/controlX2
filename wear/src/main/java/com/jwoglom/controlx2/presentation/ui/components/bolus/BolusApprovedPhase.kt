@@ -17,6 +17,9 @@ import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.dialog.Alert
 import androidx.wear.compose.material.dialog.Dialog
+import com.jwoglom.controlx2.shared.util.BOLUS_OUTCOME_UNKNOWN_MESSAGE
+import com.jwoglom.controlx2.shared.util.isOutcomeUnknown
+import com.jwoglom.controlx2.shared.util.statusTypeName
 import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.presentation.DataStore
 import com.jwoglom.controlx2.shared.util.SendType
@@ -49,7 +52,11 @@ fun BolusApprovedPhase(
             title = {
                 Text(
                     text = when {
-                        bolusInitiateResponse.value != null -> if (bolusInitiateResponse.value!!.wasBolusInitiated()) "Bolus Initiated" else "Bolus Rejected by Pump"
+                        bolusInitiateResponse.value != null -> when {
+                            bolusInitiateResponse.value!!.wasBolusInitiated() -> "Bolus Initiated"
+                            bolusInitiateResponse.value!!.isOutcomeUnknown() -> "Bolus Status Unknown"
+                            else -> "Bolus Rejected by Pump"
+                        }
                         else -> "Fetching Bolus Status..."
                     },
                     textAlign = TextAlign.Center,
@@ -103,12 +110,15 @@ fun BolusApprovedPhase(
                                 else -> when (bolusCurrentResponse.value!!.status) {
                                     CurrentBolusStatus.REQUESTING -> "is being prepared."
                                     CurrentBolusStatus.DELIVERING -> "is being delivered."
+                                    null -> "has an unknown status. Check your pump."
                                     else -> "was completed."
                                 }
                             }
                         }"
+                    } else if (bolusInitiateResponse.value!!.isOutcomeUnknown()) {
+                        BOLUS_OUTCOME_UNKNOWN_MESSAGE
                     } else {
-                        "The bolus could not be delivered: ${bolusInitiateResponse.value?.let { snakeCaseToSpace(it.statusType.toString()) }}"
+                        "The bolus could not be delivered: ${bolusInitiateResponse.value?.let { snakeCaseToSpace(it.statusTypeName()) }}"
                     }
 
                     else -> "The bolus status is unknown. Please check your pump to identify the status of the bolus."

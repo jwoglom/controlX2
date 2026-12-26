@@ -1,6 +1,8 @@
 package com.jwoglom.controlx2.sync.xdrip
 
 import android.content.Context
+import com.jwoglom.controlx2.shared.util.statusName
+import com.jwoglom.controlx2.shared.util.statusTypeName
 import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.controlx2.shared.util.twoDecimalPlaces
 import com.jwoglom.controlx2.sync.xdrip.models.XdripDeviceStatusSnapshot
@@ -188,11 +190,11 @@ class XdripMessageDispatcher(
             is InsulinStatusResponse -> DispatchEvent.PumpReservoir(currentInsulinAmount)
             is CurrentBasalStatusResponse -> DispatchEvent.BasalTreatment(InsulinUnit.from1000To1(currentBasalRate))
             is CurrentEGVGuiDataResponse -> DispatchEvent.CgmSgv(cgmReading, trendRate)
-            is InitiateBolusResponse -> DispatchEvent.TreatmentInitiated(bolusId, statusType.toString())
+            is InitiateBolusResponse -> DispatchEvent.TreatmentInitiated(bolusId, statusTypeName())
             is CurrentBolusStatusResponse -> DispatchEvent.TreatmentStatus(
                 bolusId = bolusId,
                 requestedVolumeMilli = requestedVolume,
-                status = status.toString(),
+                status = statusName(),
                 // timestampInstant is the pump's wall-clock reading encoded as if it were UTC
                 // (same "fake epoch" convention as HistoryLogItem.pumpTimeSec); correct it here
                 // or the xDrip treatment ends up shifted by the local UTC offset.
