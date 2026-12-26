@@ -197,6 +197,7 @@ The Claude Code cloud sandbox bootstraps the Android SDK and Robolectric offline
 - The Android SDK lives at `/home/user/controlX2/.android-sdk` with `build-tools;35.0.0`, `platforms;android-35`, and `platforms;android-36` pre-installed and `package.xml` files in place.
 - `local.properties` is written with `sdk.dir=/home/user/controlX2/.android-sdk` and `use_local_pumpx2=false`.
 - Robolectric instrumented JARs are pre-placed in `~/.robolectric/` and `CI=true` is exported so `mobile/build.gradle` activates Robolectric offline mode (no test-time downloads needed).
+- A Gradle init script (`~/.gradle/init.d/maven-central-mirror.gradle`) makes Gradle use Google's Maven Central mirror in place of Maven Central, because Maven Central rate-limits cloud containers (HTTP 429).
 - `ANDROID_HOME` and `ANDROID_SDK_ROOT` are exported to `/home/user/controlX2/.android-sdk` via `$CLAUDE_ENV_FILE` and `~/.bashrc`.
 
 ### Running builds and tests
