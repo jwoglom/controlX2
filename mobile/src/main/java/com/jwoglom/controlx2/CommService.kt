@@ -177,6 +177,8 @@ class CommService : Service(), CommServiceCallbacks {
                 CurrentBatteryRequestBuilder.create(apiVersion()),
                 ControlIQIOBRequest(),
                 InsulinStatusRequest(),
+                // Basal que la bomba esta administrando ahora (incluye los ajustes de Control-IQ)
+                com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBasalStatusRequest(),
                 CurrentEGVGuiDataRequest(),
                 HomeScreenMirrorRequest(),
                 HistoryLogStatusRequest()
@@ -682,6 +684,7 @@ class CommService : Service(), CommServiceCallbacks {
         var batteryPercent: Int? = null,
         var iobUnits: Double? = null,
         var cartridgeRemainingUnits: Int? = null,
+        var basalUnitsPerHour: Double? = null,
         var cgmReading: Int? = null,
         var cgmTrendArrow: String? = null,
     )
@@ -938,25 +941,20 @@ class CommService : Service(), CommServiceCallbacks {
         val shortGap = "\u00A0"
         val loc = java.util.Locale.getDefault()
         var contentText = ""
+        // Cada dato lleva delante su separador (corto antes de IOB y de Basal, normal en el resto)
+        fun add(text: String, gapBefore: String) {
+            contentText += if (contentText.isEmpty()) text else gapBefore + text
+        }
         if (Prefs(applicationContext).showBGInNotification() && currentPumpData.cgmReading != null) {
             val glucoseUnit = Prefs(applicationContext).glucoseUnit() ?: GlucoseUnit.MGDL
             val bgText = GlucoseConverter.format(currentPumpData.cgmReading!!, glucoseUnit)
             val arrow = currentPumpData.cgmTrendArrow
-            contentText += if (arrow.isNullOrEmpty()) {
-                "BG: $bgText\u00A0\u00A0\u00A0"
-            } else {
-                "BG: $bgText $arrow\u00A0\u00A0\u00A0"
-            }
+            add(if (arrow.isNullOrEmpty()) bgText else "$bgText $arrow", longGap)
         }
-        if (currentPumpData.batteryPercent != null) {
-            contentText += "Battery: ${currentPumpData.batteryPercent}%\u00A0\u00A0\u00A0"
-        }
-        if (currentPumpData.iobUnits != null) {
-            contentText += "IOB: ${currentPumpData.iobUnits}u\u00A0\u00A0\u00A0"
-        }
-        if (currentPumpData.cartridgeRemainingUnits != null) {
-            contentText += "Cartridge: ${currentPumpData.cartridgeRemainingUnits}u"
-        }
+        currentPumpData.iobUnits?.let { add("IOB: ${String.format(loc, "%.2f", it)}u", shortGap) }
+        currentPumpData.basalUnitsPerHour?.let { add("Basal: ${String.format(loc, "%.2f", it)} u/h", shortGap) }
+        currentPumpData.batteryPercent?.let { add("Battery: $it%", longGap) }
+        currentPumpData.cartridgeRemainingUnits?.let { add("Cartridge: ${it}u", longGap) }
         currentPumpData.connectionTime?.let {
             contentText += "    \nConnection established at: ${shortTime(it)}"
         }
