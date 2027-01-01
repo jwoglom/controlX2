@@ -144,20 +144,6 @@ class XdripMessageDispatcher(
                     }
                 }
 
-                // La bomba repite este mensaje varias veces por bolus (REQUESTING, ...). Se envia
-                // solo la primera vez con unidades para cada bolusId.
-                is DispatchEvent.TreatmentStatus ->
-                    if (event.requestedVolumeMilli > 0 && shouldSendBolusStatus(event.bolusId)) {
-                        XdripTreatmentPayload
-                            .fromStatus(
-                                bolusId = event.bolusId,
-                                requestedVolumeMilli = event.requestedVolumeMilli,
-                                status = event.status,
-                                timestamp = event.timestamp
-                            )
-                            .toJsonArrayString()
-                    } else null
-
                 // Solo se envia el basal si cambia la tasa o si caduca el tramo anterior; antes
                 // salia una entrada nueva cada minuto, todas con hora distinta.
                 is DispatchEvent.BasalTreatment ->
@@ -294,15 +280,6 @@ class XdripMessageDispatcher(
         fresh.forEach { sentCarbSeqIds.add(it.seqId) }
         while (sentCarbSeqIds.size > 200) sentCarbSeqIds.remove(sentCarbSeqIds.first())
         return fresh
-    }
-
-    private var lastBolusStatusSentId: Int? = null
-
-    @Synchronized
-    private fun shouldSendBolusStatus(bolusId: Int): Boolean {
-        if (bolusId == lastBolusStatusSentId) return false
-        lastBolusStatusSentId = bolusId
-        return true
     }
 
     private var lastBasalRate: Double? = null
