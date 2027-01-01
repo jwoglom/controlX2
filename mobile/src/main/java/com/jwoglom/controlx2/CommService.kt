@@ -489,9 +489,42 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
     private val xdripMessageDispatcher by lazy { XdripMessageDispatcher(applicationContext) }
+    private val pumpSilenceMonitor by lazy { PumpSilenceMonitor(applicationContext) }
 
     override fun dispatchExternalMessage(message: com.jwoglom.pumpx2.pump.messages.Message) {
         xdripMessageDispatcher.onReceiveMessage(message)
+        // IOB real de la bomba, para mostrarlo al tocar el grafico
+        if (message is ControlIQIOBResponse) {
+            com.jwoglom.controlx2.util.IobHistory.record(
+                applicationContext,
+                Instant.now().epochSecond,
+                InsulinUnit.from1000To1(message.pumpDisplayedIOB)
+            )
+        }
+        // Basal en directo, para el grafico y el texto al tocar
+        if (message is com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBasalStatusResponse) {
+            com.jwoglom.controlx2.util.BasalLiveHistory.record(
+                applicationContext,
+                InsulinUnit.from1000To1(message.currentBasalRate)
+            )
+        }
+        // Lecturas de glucosa en directo (con la hora real de la lectura), para delta y grafico
+        if (message is CurrentEGVGuiDataResponse && message.cgmReading > 0 && message.bgReadingTimestampSeconds.toLong() > 0L) {
+            try {
+                com.jwoglom.controlx2.util.CgmLiveHistory.record(
+                    applicationContext,
+                    com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz(
+                        com.jwoglom.pumpx2.pump.messages.helpers.Dates.fromJan12008EpochSecondsToDate(
+                            message.bgReadingTimestampSeconds.toLong()
+                        )
+                    ).epochSecond,
+                    message.cgmReading
+                )
+            } catch (e: Exception) {
+                Timber.w(e, "No se pudo guardar la lectura en directo")
+            }
+        }
+        pumpSilenceMonitor.onMessage(message)
     }
 
     override fun updateComplicationData(key: String, value: String, timestamp: Instant) {
@@ -556,6 +589,7 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
     override fun showToast(text: String, duration: Int) {
+        // Solo lo usan avisos de error (p. ej. bomba aun emparejada) y el de eventos, que es opcional.
         Toast.makeText(this, text, duration).show()
     }
 
@@ -573,7 +607,8 @@ class CommService : Service(), CommServiceCallbacks {
         }
 
         started = true
-        Toast.makeText(this, "ControlX2 service starting", Toast.LENGTH_SHORT).show()
+        Timber.i("ControlX2 service starting")
+        pumpSilenceMonitor.start()
 
         updateNotification("Initializing...")
 
@@ -631,10 +666,13 @@ class CommService : Service(), CommServiceCallbacks {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        Timber.w("CommService onTaskRemoved")
-        triggerAppReload(applicationContext)
-        Toast.makeText(this, "ControlX2 service removed", Toast.LENGTH_SHORT).show()
-        stopSelf()
+        // Antes: triggerAppReload() + stopSelf(). Cuando Android quita la tarea de recientes
+        // (o el usuario la desliza), triggerAppReload() intenta relanzar MainActivity desde
+        // segundo plano, Android lo bloquea (BAL_BLOCK) y la app termina con Runtime.exit(0),
+        // dejando el servicio de lecturas parado. Android vuelve a entregar onTaskRemoved a los
+        // procesos reiniciados y se repite hasta que deja de reiniciar el servicio.
+        // Un servicio en primer plano sigue funcionando sin la tarea, asi que solo se anota.
+        Timber.w("CommService onTaskRemoved (ignored: service keeps running)")
     }
 
     private data class DisplayablePumpData(
@@ -664,6 +702,11 @@ class CommService : Service(), CommServiceCallbacks {
             is ControlIQIOBResponse -> {
                 changed = currentPumpData.iobUnits != InsulinUnit.from1000To1(message.pumpDisplayedIOB)
                 currentPumpData.iobUnits = InsulinUnit.from1000To1(message.pumpDisplayedIOB)
+            }
+            is com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBasalStatusResponse -> {
+                val rate = InsulinUnit.from1000To1(message.currentBasalRate)
+                changed = currentPumpData.basalUnitsPerHour != rate
+                currentPumpData.basalUnitsPerHour = rate
             }
             is InsulinStatusResponse -> {
                 changed = currentPumpData.cartridgeRemainingUnits != message.currentInsulinAmount
@@ -849,7 +892,8 @@ class CommService : Service(), CommServiceCallbacks {
         scope.cancel()
         messageBus.close()
         httpDebugApiService?.stop()
-        Toast.makeText(this, "ControlX2 service destroyed", Toast.LENGTH_SHORT).show()
+        pumpSilenceMonitor.stop()
+        Timber.i("ControlX2 service destroyed")
     }
 
     private fun createNotification(): Notification {
@@ -889,6 +933,10 @@ class CommService : Service(), CommServiceCallbacks {
             title += " at ${shortTime(it)}"
         }
 
+        // Orden: glucosa y flecha, IOB, basal, bateria, cartucho
+        val longGap = "\u00A0\u00A0\u00A0"
+        val shortGap = "\u00A0"
+        val loc = java.util.Locale.getDefault()
         var contentText = ""
         if (Prefs(applicationContext).showBGInNotification() && currentPumpData.cgmReading != null) {
             val glucoseUnit = Prefs(applicationContext).glucoseUnit() ?: GlucoseUnit.MGDL
