@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -161,6 +162,7 @@ fun Debug(
     sendPumpCommands: (SendType, List<Message>) -> Unit,
     historyLogViewModel: HistoryLogViewModel? = null,
     navigateToFeatureFlags: () -> Unit = {},
+    navigateBack: () -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
     val clipboardManager: ClipboardManager = LocalClipboardManager.current
@@ -278,6 +280,7 @@ fun Debug(
                                     !m.startsWith("historyLog.") &&
                                     !m.contains("FactoryResetRequest") &&
                                     !m.contains("FactoryResetBRequest") &&
+                                    !m.contains("HistoryLogEraseRequest") &&
                                     !m.contains("Nonexistent", ignoreCase = true)
                             }.collect(Collectors.toList())
 
@@ -1036,6 +1039,14 @@ fun Debug(
                     modifier = Modifier.clickable { navigateToFeatureFlags() },
                 )
             }
+
+            item {
+                ListItem(
+                    headlineContent = { Text("Back") },
+                    leadingContent = { Icon(Icons.Filled.ArrowBack, contentDescription = null) },
+                    modifier = Modifier.clickable(onClick = navigateBack),
+                )
+            }
         }
     )
 }
@@ -1275,7 +1286,7 @@ fun triggerInitiateBolusRequestDialog(
                         InitiateBolusRequest(
                             numUnits.toLong(),
                             bolusId,
-                            BolusDeliveryHistoryLog.BolusType.toBitmask(BolusDeliveryHistoryLog.BolusType.FOOD2),
+                            BolusDeliveryHistoryLog.BolusType.toBitmask(BolusDeliveryHistoryLog.BolusType.CORRECTION), // bit 8, formerly FOOD2
                             0L,
                             0L,
                             0,

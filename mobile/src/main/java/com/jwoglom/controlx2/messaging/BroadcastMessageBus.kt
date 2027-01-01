@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
+import androidx.core.content.ContextCompat
 import com.jwoglom.controlx2.shared.messaging.ConnectionState
 import com.jwoglom.controlx2.shared.messaging.MessageBus
 import com.jwoglom.controlx2.shared.messaging.MessageBusSender
@@ -18,8 +18,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Cross-process implementation of MessageBus using Android BroadcastReceiver.
- * Enables communication between different processes on the same device
- * (e.g., foreground app and background service).
+ * Enables communication between the components of this app
+ * (e.g., foreground app and background service), also across its processes.
+ *
+ * The bus is private to this app: broadcasts are sent to this package only,
+ * and the receiver is registered as not exported. Other apps on the device
+ * must not be able to send into it or read from it.
  */
 class BroadcastMessageBus(private val context: Context) : MessageBus {
     private val listeners = CopyOnWriteArrayList<MessageListener>()
@@ -57,17 +61,27 @@ class BroadcastMessageBus(private val context: Context) : MessageBus {
 
     init {
         Timber.v("BroadcastMessageBus initialized for cross-process communication")
-        // Register receiver for messages from other processes
+        // Register the receiver for messages from this app only. The bus carries
+        // pump commands, so no other app may send into it: every sender is
+        // inside this app, and the receiver must stay not exported.
+        //
+        // ContextCompat is used (not Context.registerReceiver) because it also
+        // protects Android 12 and older, where RECEIVER_NOT_EXPORTED does not
+        // exist: there it registers the receiver behind the signature-level
+        // <applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION that
+        // androidx.core merges into the manifest.
         val filter = IntentFilter(ACTION_MESSAGE)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.applicationContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                context.applicationContext.registerReceiver(receiver, filter)
-            }
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                receiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
             Timber.v("BroadcastMessageBus receiver registered")
         } catch (e: Exception) {
+            // Fail closed: with no receiver the bus delivers nothing. Do not
+            // fall back to a receiver that other apps can send to.
             Timber.e(e, "Failed to register BroadcastMessageBus receiver")
         }
     }

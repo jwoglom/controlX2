@@ -1,6 +1,7 @@
 package com.jwoglom.controlx2.sync.xdrip
 
 import android.content.Context
+import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.controlx2.shared.util.twoDecimalPlaces
 import com.jwoglom.controlx2.sync.xdrip.models.XdripDeviceStatusSnapshot
 import com.jwoglom.controlx2.sync.xdrip.models.XdripSgvPayload
@@ -54,6 +55,18 @@ class XdripMessageDispatcher(
 
     private val latestPumpSnapshot = XdripDeviceStatusSnapshot()
 
+    // Tracks the most recent real bolusId broadcast to xDrip so repeated
+    // CurrentBolusStatusResponse polls for the same in-flight bolus (e.g. multiple
+    // "DELIVERING" updates while it progresses) don't each create a separate xDrip
+    // treatment entry for what is really a single physical bolus. We can't wait for
+    // a terminal status: CurrentBolusStatusRequest polling is scoped to the bolus
+    // confirmation dialog's lifetime (BolusDialogs/BolusApprovedPhase) and commonly
+    // stops -- dialog dismissed, app backgrounded -- long before the pump reports a
+    // final state, so gating on completion silently drops the entry. requestedVolume
+    // is the bolus's *requested* amount (fixed at request time, not a running
+    // delivered-so-far tally), so the first poll already carries the right figure.
+    private var lastBroadcastBolusId: Int? = null
+
     fun onReceiveMessage(message: Message) {
         onEvent(message.toDispatchEvent())
     }
@@ -101,9 +114,35 @@ class XdripMessageDispatcher(
 
         if (config.sendTreatments && StatusCategory.TREATMENT in categories) {
             val treatmentPayload = when (event) {
-                // El "bolus iniciado" no lleva unidades: crea una entrada de 0 U que se suma a la del
-                // estado. Se envia solo el estado, que si trae la insulina.
-                is DispatchEvent.TreatmentInitiated -> null
+                // No insulin/carbs on this payload -- xDrip (Treatments.noteOnly()) renders
+                // it as a distinct note-only graph marker, separate from the numeric dose
+                // marker the first status poll below produces. Not a duplicate dose entry,
+                // so unlike the repeated status polls, this is safe to keep sending as-is.
+                is DispatchEvent.TreatmentInitiated -> XdripTreatmentPayload(
+                    eventType = "Bolus",
+                    createdAt = receivedAt.toString(),
+                    mills = receivedAt.toEpochMilli(),
+                    notes = "ControlX2 bolus initiated bolusId=${event.bolusId} status=${event.status}"
+                ).toJsonArrayString()
+
+                is DispatchEvent.TreatmentStatus -> {
+                    // bolusId=0 means "no active bolus" (see CurrentBolusStatusResponse.isValid())
+                    // -- both before any bolus starts and once the pump has fully reset after one
+                    // finishes. Only the first poll of a real, non-zero bolusId broadcasts.
+                    if (event.bolusId == 0 || event.bolusId == lastBroadcastBolusId) {
+                        null
+                    } else {
+                        lastBroadcastBolusId = event.bolusId
+                        XdripTreatmentPayload
+                            .fromStatus(
+                                bolusId = event.bolusId,
+                                requestedVolumeMilli = event.requestedVolumeMilli,
+                                status = event.status,
+                                timestamp = event.timestamp
+                            )
+                            .toJsonArrayString()
+                    }
+                }
 
                 // La bomba repite este mensaje varias veces por bolus (REQUESTING, ...). Se envia
                 // solo la primera vez con unidades para cada bolusId.
@@ -224,7 +263,10 @@ class XdripMessageDispatcher(
                 bolusId = bolusId,
                 requestedVolumeMilli = requestedVolume,
                 status = status.toString(),
-                timestamp = pumpLocalTimeToInstant(timestampInstant)
+                // timestampInstant is the pump's wall-clock reading encoded as if it were UTC
+                // (same "fake epoch" convention as HistoryLogItem.pumpTimeSec); correct it here
+                // or the xDrip treatment ends up shifted by the local UTC offset.
+                timestamp = pumpTimeToLocalTz(timestampInstant)
             )
             is HistoryLogStreamResponse -> {
                 val carbs = historyLogs.filterIsInstance<CarbEnteredHistoryLog>().mapNotNull {

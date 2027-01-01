@@ -1,6 +1,11 @@
 @file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3Api::class)
 package com.jwoglom.controlx2.presentation.components
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -52,7 +57,9 @@ import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.presentation.intervalOf
 import com.jwoglom.controlx2.shared.util.shortTimeAgo
 import com.jwoglom.controlx2.shared.util.determinePumpModel
+import com.jwoglom.controlx2.util.isMobiModelName
 import com.jwoglom.pumpx2.pump.PumpState
+import com.jwoglom.pumpx2.pump.bluetooth.PumpReadyState
 import com.jwoglom.pumpx2.pump.messages.models.KnownDeviceModel
 import com.jwoglom.pumpx2.pump.messages.models.PairingCodeType
 import timber.log.Timber
@@ -78,6 +85,23 @@ fun PumpSetupStageDescription(
 
     var pumpConnectionWaitingSeconds by remember { mutableStateOf(0) }
 
+    // A Mobi only accepts a phone it isn't bonded with while it's in pairing mode. The pump
+    // finder's Mobi stages walk the user into pairing mode, but a standard-mode start that
+    // skips the finder (a phone-to-phone transfer with re-pair) lands straight on the
+    // connecting stages. Show the same steps there, driven by the ready state the pump
+    // advertises. The bond check is re-evaluated on every recomposition (the 1s ticker
+    // below), so the steps disappear once Android has bonded.
+    val isMobi = setupDeviceName.value?.let { determinePumpModel(it) == KnownDeviceModel.MOBI }
+        ?: isMobiModelName(Prefs(context).pumpModelName())
+    val showMobiPairingModeSteps = initialSetup &&
+        setupStage.value in MobiPairingModeConnectingStages &&
+        isMobi &&
+        !isBondedWith(context, Prefs(context).pumpFinderPumpMac())
+    // Until the pump is in pairing mode every connection attempt fails, so the generic
+    // "Couldn't connect" card and troubleshooting list would only mislead.
+    val awaitingMobiPairingMode = showMobiPairingModeSteps &&
+        pumpReadyState.value?.shouldEnterPinCode() != true
+
     LaunchedEffect (intervalOf(1)) {
         if (setupStage.value == PumpSetupStage.PUMPX2_PUMP_CONNECTED) {
             if (pumpConnectionWaitingSeconds > 0) {
@@ -92,7 +116,9 @@ fun PumpSetupStageDescription(
         }
     }
 
-    when (setupStage.value) {
+    if (showMobiPairingModeSteps) {
+        MobiPairingModeSteps(pumpReadyState.value)
+    } else when (setupStage.value) {
         PumpSetupStage.PERMISSIONS_NOT_GRANTED -> {
             Line("Notification permissions weren't granted, which are needed to make remote boluses.")
         }
@@ -336,13 +362,16 @@ fun PumpSetupStageDescription(
     if (setupStage.value != PumpSetupStage.PUMPX2_PUMP_CONNECTED) {
         val errorState = pumpCriticalError.value
         // Decide visibility per tier. TRANSIENT errors stay hidden until threshold + time gate.
-        val shouldShowError = errorState != null && when (errorState.presentation.severity) {
+        val shouldShowError = errorState != null &&
+            !(awaitingMobiPairingMode && errorState.presentation.name == "BT_CONNECTION_FAILED") &&
+            when (errorState.presentation.severity) {
             Severity.TRANSIENT -> errorState.occurrences >= errorState.presentation.occurrenceThreshold &&
                 java.time.Duration.between(errorState.firstSeenAt, java.time.Instant.now()).toMillis() >= errorState.presentation.timeThresholdMs
             Severity.ACTIONABLE, Severity.FATAL -> errorState.occurrences >= errorState.presentation.occurrenceThreshold
         }
 
         if (pumpConnectionWaitingSeconds > TroubleshootingStepsThresholdSeconds &&
+            !awaitingMobiPairingMode &&
             // Suppress the generic troubleshooting list when we already have a tiered card up
             // for an ACTIONABLE/FATAL error — it has its own targeted remediation.
             !(shouldShowError && errorState!!.presentation.severity != Severity.TRANSIENT)) {
@@ -376,6 +405,70 @@ fun PumpSetupStageDescription(
         Spacer(Modifier.height(16.dp))
         Divider()
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Stages where pumpX2 is trying to connect but hasn't reached the initial connection yet. */
+private val MobiPairingModeConnectingStages = setOf(
+    PumpSetupStage.PUMPX2_SEARCHING_FOR_PUMP,
+    PumpSetupStage.PUMPX2_PUMP_DISCOVERED,
+    PumpSetupStage.PUMPX2_PUMP_MODEL_METADATA,
+    PumpSetupStage.PUMPX2_PUMP_DISCONNECTED,
+)
+
+/**
+ * The pump finder's Mobi pairing-mode steps (see the PUMP_FINDER_MOBI_* stages above), keyed
+ * off the ready state instead of the setup stage. Same copy as those stages.
+ */
+@Composable
+private fun MobiPairingModeSteps(readyState: PumpReadyState?) {
+    when {
+        readyState?.shouldEnterPinCode() == true -> {
+            Line(buildAnnotatedString {
+                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append("For Mobi: ")
+                }
+                append("Pairing mode detected.")
+            })
+            Line("Connecting to the pump.")
+        }
+        readyState?.shouldPickUpAndTap() == true -> {
+            Line(buildAnnotatedString {
+                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append("For Mobi: ")
+                }
+                append("Your pump was detected.")
+            })
+            Line("Pick up the pump, wait a second, then double-tap the T button.")
+        }
+        else -> {
+            Line(buildAnnotatedString {
+                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append("For Mobi: ")
+                }
+                append("Place your Mobi on the charging pad.")
+            })
+            Line("Ensure it is turned on and charging.")
+        }
+    }
+}
+
+/**
+ * Whether Android holds a bond with [mac]. Returns false when unknown (no adapter, or no
+ * BLUETOOTH_CONNECT on API 31+), which errs toward showing the pairing-mode steps.
+ */
+@SuppressLint("MissingPermission") // BLUETOOTH_CONNECT is checked at runtime below for API 31+.
+private fun isBondedWith(context: Context, mac: String?): Boolean {
+    if (mac.isNullOrBlank()) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+        return false
+    }
+    return try {
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        adapter?.bondedDevices?.any { it.address.equals(mac, ignoreCase = true) } == true
+    } catch (e: SecurityException) {
+        false
     }
 }
 

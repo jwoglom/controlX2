@@ -233,6 +233,56 @@ fun Settings(
             }
 
             item {
+                var bolusButton by remember { mutableStateOf(Prefs(context).showBolusNotificationButton()) }
+                ListItem(
+                    headlineContent = { Text("Bolus button in notification") },
+                    supportingContent = {
+                        Text(
+                            if (bolusButton) "Shown. Tap to remove the Bolus shortcut from the ongoing notification."
+                            else "Hidden. Tap to add a Bolus shortcut to the ongoing notification."
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            if (bolusButton) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                            contentDescription = "Bolus notification button",
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        bolusButton = !bolusButton
+                        Prefs(context).setShowBolusNotificationButton(bolusButton)
+                        sendMessage(MessagePaths.TO_SERVER_APPLY_RUNTIME_PREFS, "".toByteArray())
+                    }
+                )
+                Divider()
+            }
+
+            item {
+                var tempRateButton by remember { mutableStateOf(Prefs(context).showTempRateNotificationButton()) }
+                ListItem(
+                    headlineContent = { Text("Temp rate button in notification") },
+                    supportingContent = {
+                        Text(
+                            if (tempRateButton) "Shown. Tap to remove the Temp Rate shortcut from the ongoing notification."
+                            else "Hidden. Tap to add a Temp Rate shortcut to the ongoing notification."
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            if (tempRateButton) Icons.Filled.NotificationsActive else Icons.Filled.Notifications,
+                            contentDescription = "Temp rate notification button",
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        tempRateButton = !tempRateButton
+                        Prefs(context).setShowTempRateNotificationButton(tempRateButton)
+                        sendMessage(MessagePaths.TO_SERVER_APPLY_RUNTIME_PREFS, "".toByteArray())
+                    }
+                )
+                Divider()
+            }
+
+            item {
                 ListItem(
                     headlineContent = { Text("Reconfigure pump") },
                     supportingContent = { Text("Disconnect and re-pair with a pump.") },
@@ -275,23 +325,37 @@ fun Settings(
                 ))}
 
                 if (ffEnabled) {
-                    val roleLabel = when (currentDeviceRole) {
-                        DeviceRole.PUMP_HOST -> "Phone (pump-host)"
-                        DeviceRole.CLIENT -> "Watch (pump-host)"
+                    if (currentDeviceRole == DeviceRole.PUMP_HOST) {
+                        // The transfer wizard covers both destinations: the
+                        // connected watch (existing role switch) or another phone.
+                        ListItem(
+                            headlineContent = { Text("Transfer pump") },
+                            supportingContent = { Text("Move the pump connection to your watch or another phone.") },
+                            leadingContent = {
+                                Icon(
+                                    Icons.Filled.Devices,
+                                    contentDescription = "Transfer pump icon",
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                navController?.navigate(Screen.PumpTransfer.route)
+                            }
+                        )
+                    } else {
+                        ListItem(
+                            headlineContent = { Text("Pump-host device") },
+                            supportingContent = { Text("Currently: Watch (pump-host).") },
+                            leadingContent = {
+                                Icon(
+                                    Icons.Filled.Devices,
+                                    contentDescription = "Device role icon",
+                                )
+                            },
+                            modifier = Modifier.clickable {
+                                showDeviceRoleDialog = true
+                            }
+                        )
                     }
-                    ListItem(
-                        headlineContent = { Text("Pump-host device") },
-                        supportingContent = { Text("Currently: $roleLabel.") },
-                        leadingContent = {
-                            Icon(
-                                Icons.Filled.Devices,
-                                contentDescription = "Device role icon",
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            showDeviceRoleDialog = true
-                        }
-                    )
                     Divider()
                     ListItem(
                         headlineContent = { Text("Reset & start over on this device") },

@@ -121,9 +121,12 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
     private var serviceStatusAcknowledged = false
+    // With no screen open (after a reboot or an app update) nothing acknowledges, so the sends stop
+    // after about 30 s; a screen opened later asks for the status from onResume.
+    private var serviceStatusSendsLeft = 15
     private val serviceStatusTask = object : Runnable {
         override fun run() {
-            if (!serviceStatusAcknowledged) {
+            if (!serviceStatusAcknowledged && serviceStatusSendsLeft-- > 0) {
                 Timber.i("Periodically sending service status (not yet acknowledged)")
                 if (Prefs(applicationContext).pumpFinderServiceEnabled()) {
                     sendWearCommMessage(MessagePaths.TO_SERVER_PUMP_FINDER_STARTED, "".toByteArray())
@@ -174,8 +177,6 @@ class CommService : Service(), CommServiceCallbacks {
                 CurrentBatteryRequestBuilder.create(apiVersion()),
                 ControlIQIOBRequest(),
                 InsulinStatusRequest(),
-                // Basal que la bomba esta administrando ahora (incluye los ajustes de Control-IQ)
-                com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBasalStatusRequest(),
                 CurrentEGVGuiDataRequest(),
                 HomeScreenMirrorRequest(),
                 HistoryLogStatusRequest()
@@ -276,7 +277,7 @@ class CommService : Service(), CommServiceCallbacks {
         }
 
 
-        // Start periodic status sender (will stop when acknowledged)
+        // Start periodic status sender (will stop when acknowledged, or after about 30 s)
         serviceLooper?.let { looper ->
             Handler(looper).postDelayed(serviceStatusTask, 500)
         }
@@ -386,6 +387,9 @@ class CommService : Service(), CommServiceCallbacks {
                     Timber.i("apply-runtime-prefs: enabling onlySnoopBluetooth")
                     PumpState.onlySnoopBluetooth = true
                 }
+                // Rebuild the ongoing notification so toggled quick-action buttons
+                // (bolus / temp-rate, issue #152) appear or disappear immediately.
+                updateNotification()
             }
             MessagePaths.TO_SERVER_SERVICE_STATUS_ACKNOWLEDGED -> {
                 Timber.i("service-status acknowledged, stopping periodic sender")
@@ -678,7 +682,6 @@ class CommService : Service(), CommServiceCallbacks {
         var batteryPercent: Int? = null,
         var iobUnits: Double? = null,
         var cartridgeRemainingUnits: Int? = null,
-        var basalUnitsPerHour: Double? = null,
         var cgmReading: Int? = null,
         var cgmTrendArrow: String? = null,
     )
@@ -879,7 +882,13 @@ class CommService : Service(), CommServiceCallbacks {
     override fun onDestroy() {
         super.onDestroy()
         unregisterAppReloadShutdownHook(appReloadShutdownHook)
+        try {
+            unregisterReceiver(bleChangeReceiver)
+        } catch (e: IllegalArgumentException) {
+            Timber.w(e, "bleChangeReceiver was not registered")
+        }
         pumpCommHandler?.stopHistoryLogSyncWorker()
+        pumpCommHandler?.apply { post { stopReconnecting() } }
         scope.cancel()
         messageBus.close()
         httpDebugApiService?.stop()
@@ -929,25 +938,30 @@ class CommService : Service(), CommServiceCallbacks {
         val shortGap = "\u00A0"
         val loc = java.util.Locale.getDefault()
         var contentText = ""
-        // Cada dato lleva delante su separador (corto antes de IOB y de Basal, normal en el resto)
-        fun add(text: String, gapBefore: String) {
-            contentText += if (contentText.isEmpty()) text else gapBefore + text
-        }
         if (Prefs(applicationContext).showBGInNotification() && currentPumpData.cgmReading != null) {
             val glucoseUnit = Prefs(applicationContext).glucoseUnit() ?: GlucoseUnit.MGDL
             val bgText = GlucoseConverter.format(currentPumpData.cgmReading!!, glucoseUnit)
             val arrow = currentPumpData.cgmTrendArrow
-            add(if (arrow.isNullOrEmpty()) bgText else "$bgText $arrow", longGap)
+            contentText += if (arrow.isNullOrEmpty()) {
+                "BG: $bgText\u00A0\u00A0\u00A0"
+            } else {
+                "BG: $bgText $arrow\u00A0\u00A0\u00A0"
+            }
         }
-        currentPumpData.iobUnits?.let { add("IOB: ${String.format(loc, "%.2f", it)}u", shortGap) }
-        currentPumpData.basalUnitsPerHour?.let { add("Basal: ${String.format(loc, "%.2f", it)} u/h", shortGap) }
-        currentPumpData.batteryPercent?.let { add("Battery: $it%", longGap) }
-        currentPumpData.cartridgeRemainingUnits?.let { add("Cartridge: ${it}u", longGap) }
+        if (currentPumpData.batteryPercent != null) {
+            contentText += "Battery: ${currentPumpData.batteryPercent}%\u00A0\u00A0\u00A0"
+        }
+        if (currentPumpData.iobUnits != null) {
+            contentText += "IOB: ${currentPumpData.iobUnits}u\u00A0\u00A0\u00A0"
+        }
+        if (currentPumpData.cartridgeRemainingUnits != null) {
+            contentText += "Cartridge: ${currentPumpData.cartridgeRemainingUnits}u"
+        }
         currentPumpData.connectionTime?.let {
             contentText += "    \nConnection established at: ${shortTime(it)}"
         }
 
-        return builder
+        builder
             .setContentTitle(title)
             .setContentText(contentText)
             .setContentIntent(pendingIntent)
@@ -956,7 +970,40 @@ class CommService : Service(), CommServiceCallbacks {
             .setTicker(currentPumpData.statusText)
             .setPriority(NotificationCompat.PRIORITY_MAX) // for under android 26 compatibility
             .setOngoing(true)
-            .build()
+
+        // Optional quick-action buttons that deep-link into the bolus / temp-rate
+        // entry screens (issue #152). Each is gated by its own preference and reuses
+        // MainActivity's exported ACTION_OPEN_* deep links.
+        if (Prefs(applicationContext).showBolusNotificationButton()) {
+            builder.addAction(
+                R.drawable.bolus_icon, "Bolus",
+                openActivityAction(MainActivity.ACTION_OPEN_BOLUS, 2010)
+            )
+        }
+        if (Prefs(applicationContext).showTempRateNotificationButton()) {
+            builder.addAction(
+                R.drawable.bolus_icon_secondary, "Temp Rate",
+                openActivityAction(MainActivity.ACTION_OPEN_TEMP_RATE, 2011)
+            )
+        }
+
+        return builder.build()
+    }
+
+    /**
+     * Builds a PendingIntent that opens MainActivity for the given deep-link action
+     * (e.g. MainActivity.ACTION_OPEN_BOLUS). SINGLE_TOP ensures an already-foreground
+     * activity receives it via onNewIntent() instead of spawning a duplicate.
+     */
+    private fun openActivityAction(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            this.action = action
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return PendingIntent.getActivity(
+            this, requestCode, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     private fun prefs(context: Context): SharedPreferences? {

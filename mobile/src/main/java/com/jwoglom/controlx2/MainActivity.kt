@@ -74,6 +74,7 @@ import com.jwoglom.pumpx2.pump.messages.calculator.BolusCalcUnits
 import com.jwoglom.pumpx2.pump.messages.calculator.BolusParameters
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.models.NotificationBundle
+import com.jwoglom.pumpx2.pump.messages.models.PairingCodeType
 import com.jwoglom.pumpx2.pump.messages.models.StatusMessage
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteBgEntryRequest
@@ -107,6 +108,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.GlobalMaxBolusSet
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.InsulinStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.PumpFeaturesV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LoadStatusResponse
@@ -213,6 +215,17 @@ class MainActivity : ComponentActivity() {
             dataStore.glucoseUnitPreference.value = GlucoseUnit.MGDL
         }
 
+        // Only the pump-finder UI sets setupPairingCodeType. A standard-mode
+        // start that never ran the finder (a pump transfer, or a restart midway
+        // through setup) would otherwise leave PumpSetup with no pairing-code
+        // field if the pump asks for a code.
+        if (dataStore.setupPairingCodeType.value == null) {
+            Prefs(applicationContext).pumpFinderPairingCodeType()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { PairingCodeType.fromLabel(it) }
+                ?.let { dataStore.setupPairingCodeType.value = it }
+        }
+
         // Always initialize MessageBus (factory handles Play Services fallback internally)
         messageBus = MessageBusFactory.createMessageBus(this)
         messageListener = object : MessageListener {
@@ -268,6 +281,11 @@ class MainActivity : ComponentActivity() {
             Timber.i("onResume: requesting service status (currently in WAITING_PUMP_FINDER_INIT)")
             sendMessage(MessagePaths.TO_SERVER_REQUEST_SERVICE_STATUS, "".toByteArray())
         }
+
+        // The service announces pump-connected once, when it connects. If it connected before
+        // this screen was listening (after a reboot or an app update), ask, so the screen does not
+        // show the pump as disconnected while it is connected.
+        sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume".toByteArray())
 
         super.onResume()
     }
@@ -424,16 +442,21 @@ class MainActivity : ComponentActivity() {
         val numCarbs = params.carbsGrams
         val bgValue = params.glucoseMgdl
 
-        val bolusTypes = mutableListOf(BolusDeliveryHistoryLog.BolusType.FOOD2)
+        // pumpX2 1.9.3 renamed BolusType's bits (FOOD1=1/CORRECTION=2/FOOD2=8 became
+        // NOW=1/LATER=2/CORRECTION=8). These names are picked to keep the bitmask sent
+        // to the pump byte-for-byte what it was (base 8, +1 with carbs, +2 with a
+        // correction), which matches captures of Tandem's own app. They do not
+        // describe the bolus; revisit the bitmask itself separately.
+        val bolusTypes = mutableListOf(BolusDeliveryHistoryLog.BolusType.CORRECTION) // bit 8, formerly FOOD2
 
         val foodVolume = InsulinUnit.from1To1000(unitBreakdown.fromCarbs)
         if (foodVolume > 0) {
-            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.FOOD1)
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.NOW) // bit 1, formerly FOOD1
         }
 
         var corrVolume = InsulinUnit.from1To1000(unitBreakdown.fromBG) + InsulinUnit.from1To1000(unitBreakdown.fromIOB)
         if (corrVolume > 0) {
-            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.CORRECTION)
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.LATER) // bit 2, formerly CORRECTION
         } else {
             corrVolume = 0 // negative correction volume is not passed through
         }
@@ -472,18 +495,39 @@ class MainActivity : ComponentActivity() {
         }
 
         val iobUnits = dataSnapshot.iob
-        val bolusRequest = InitiateBolusRequest(
-            numUnits,
-            bolusId,
-            BolusDeliveryHistoryLog.BolusType.toBitmask(*bolusTypes.toTypedArray()),
-            foodVolume,
-            corrVolume,
-            numCarbs,
-            bgValue,
-            iobUnits
-        )
+        val extended = dataStore.bolusFinalExtendedParameters.value
+        val bolusRequest = if (extended != null) {
+            // Extended ("square wave") bolus: totalVolume is the amount delivered now and
+            // extendedVolume is delivered linearly over extendedSeconds. The two volumes were
+            // pre-resolved (in milliunits) from the same calculated total, so they sum to it.
+            bolusTypes.add(BolusDeliveryHistoryLog.BolusType.OVERRIDE) // bit 4, formerly EXTENDED
+            InitiateBolusRequest(
+                extended.nowMilliUnits,
+                bolusId,
+                BolusDeliveryHistoryLog.BolusType.toBitmask(*bolusTypes.toTypedArray()),
+                foodVolume,
+                corrVolume,
+                numCarbs,
+                bgValue,
+                iobUnits,
+                extended.extendedMilliUnits,
+                extended.durationSeconds,
+                0L // extended3: unknown per pumpx2, set to 0
+            )
+        } else {
+            InitiateBolusRequest(
+                numUnits,
+                bolusId,
+                BolusDeliveryHistoryLog.BolusType.toBitmask(*bolusTypes.toTypedArray()),
+                foodVolume,
+                corrVolume,
+                numCarbs,
+                bgValue,
+                iobUnits
+            )
+        }
 
-        Timber.i("sendServiceBolusRequest: numUnits=$numUnits numCarbs=$numCarbs bgValue=$bgValue foodVolume=$foodVolume corrVolume=$corrVolume iobUnits=$iobUnits: bolusRequest=$bolusRequest preCommands=$preCommands")
+        Timber.i("sendServiceBolusRequest: numUnits=$numUnits numCarbs=$numCarbs bgValue=$bgValue foodVolume=$foodVolume corrVolume=$corrVolume iobUnits=$iobUnits extended=$extended: bolusRequest=$bolusRequest preCommands=$preCommands")
         this.sendMessage(MessagePaths.TO_SERVER_BOLUS_REQUEST_PHONE, PumpMessageSerializer.toBytes(bolusRequest))
     }
 
@@ -775,8 +819,9 @@ class MainActivity : ComponentActivity() {
                     val requestBytes = Hex.decodeHex(requestHex)
                     val request = PumpMessageSerializer.fromBytes(requestBytes) as? com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
                     if (request != null) {
+                        // Show the full bolus (now + extended), not just the immediate portion.
                         val units = com.jwoglom.controlx2.shared.util.twoDecimalPlaces(
-                            com.jwoglom.pumpx2.pump.messages.models.InsulinUnit.from1000To1(request.totalVolume))
+                            com.jwoglom.controlx2.pump.bolusTotalDisplayUnits(request))
                         runOnUiThread {
                             showBolusConfirmDialog(units, requestBytes, source, autoApproveTimeout)
                         }
@@ -893,7 +938,8 @@ class MainActivity : ComponentActivity() {
                     val tdiMethod = message.javaClass.getMethod("getTotalDailyInsulin")
                     dataStore.controlIQEnabled.value = closedLoopMethod.invoke(message) as Boolean
                     dataStore.controlIQWeight.value = weightMethod.invoke(message) as Int
-                    dataStore.controlIQTotalDailyInsulin.value = tdiMethod.invoke(message) as Int
+                    // pumpX2 reads this byte as signed, so 128 units and up arrive negative.
+                    dataStore.controlIQTotalDailyInsulin.value = (tdiMethod.invoke(message) as Int) and 0xFF
                 } catch (e: Exception) {
                     Timber.w(e, "Failed to extract CIQ info fields")
                 }
@@ -905,6 +951,14 @@ class MainActivity : ComponentActivity() {
             }
             is ControlIQSleepScheduleResponse -> {
                 dataStore.controlIQSleepScheduleResponse.value = message
+            }
+            is PumpFeaturesV2Response -> {
+                // Only the CONTROL_IQ_FEATURES index response populates controlIqFeatures;
+                // other index responses leave it null and are ignored here.
+                message.controlIqFeatures?.let { features ->
+                    dataStore.controlIQExtendedBolusEnabled.value =
+                        features.contains(PumpFeaturesV2Response.ControlIqFeatureType.EXTENDED_BOLUS_ENABLED)
+                }
             }
             is BasalLimitSettingsResponse -> {
                 dataStore.basalLimitSettingsResponse.value = message

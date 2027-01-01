@@ -24,7 +24,6 @@ import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -164,12 +163,7 @@ fun SafetyLimitsActions(
                 .padding(horizontal = 0.dp),
             content = {
                 item {
-                    ListItem(
-                        headlineContent = { Text("Back") },
-                        leadingContent = { Icon(Icons.Filled.ArrowBack, contentDescription = null) },
-                        modifier = Modifier.clickable { navigateBack() },
-                        colors = ListItemDefaults.colors(containerColor = Color.White),
-                    )
+
                     HeaderLine("Safety Limits")
                     Divider()
                 }
@@ -217,7 +211,7 @@ fun SafetyLimitsActions(
                                 Text(
                                     "Current: ${InsulinUnit.from1000To1(basal.basalLimit)} U/hr\n" +
                                     "Default: ${InsulinUnit.from1000To1(basal.basalLimitDefault)} U/hr\n" +
-                                    "Range: 1 - 15 U/hr"
+                                    "Range: 0.2 - 15 U/hr"
                                 )
                             } else {
                                 Text("Loading...")
@@ -235,9 +229,11 @@ fun SafetyLimitsActions(
                 }
 
                 item {
-                    TextButton(onClick = navigateBack, modifier = Modifier.fillMaxWidth()) {
-                        Text("Back to ${LandingSection.ACTIONS.label}")
-                    }
+                    ListItem(
+                        headlineContent = { Text("Back") },
+                        leadingContent = { Icon(Icons.Filled.ArrowBack, contentDescription = null) },
+                        modifier = Modifier.clickable(onClick = navigateBack),
+                    )
                 }
             }
         )
@@ -299,7 +295,7 @@ fun SafetyLimitsActions(
                 OutlinedTextField(
                     value = maxBasalText,
                     onValueChange = { maxBasalText = it },
-                    label = { Text("Max basal rate (U/hr, 1-15)") },
+                    label = { Text("Max basal rate (U/hr, 0.2-15)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -320,7 +316,7 @@ fun SafetyLimitsActions(
                                 refresh()
                             }
                         } else {
-                            Toast.makeText(context, "Must be between 1 and 15 U/hr", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Must be between 0.2 and 15 U/hr", Toast.LENGTH_SHORT).show()
                         }
                     } else {
                         Toast.makeText(context, "Please enter a valid number", Toast.LENGTH_SHORT).show()

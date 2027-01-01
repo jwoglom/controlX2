@@ -21,6 +21,9 @@ import com.jwoglom.controlx2.presentation.screens.AppSetup
 import com.jwoglom.controlx2.presentation.screens.FirstLaunch
 import com.jwoglom.controlx2.presentation.screens.Landing
 import com.jwoglom.controlx2.presentation.screens.PumpSetup
+import com.jwoglom.controlx2.presentation.screens.PumpTransfer
+import com.jwoglom.controlx2.presentation.screens.sections.FeatureFlags
+import androidx.compose.material3.Scaffold
 import com.jwoglom.controlx2.presentation.theme.ControlX2Theme
 import com.jwoglom.controlx2.shared.util.SendType
 
@@ -73,6 +76,24 @@ fun MobileApp(
                     sheetLaunchRequest = sheetLaunchRequest,
                     onSheetLaunchHandled = onSheetLaunchHandled,
                 )
+            }
+
+            composable(Screen.PumpTransfer.route) {
+                PumpTransfer(
+                    navController = navController,
+                )
+            }
+
+            // Standalone copy of the Debug > Feature Flags section, reachable from the
+            // setup flow before Landing (and its Debug menu) exists.
+            composable(Screen.FeatureFlags.route) {
+                Scaffold { innerPadding ->
+                    FeatureFlags(
+                        innerPadding = innerPadding,
+                        navController = navController,
+                        navigateBack = { navController.popBackStack() },
+                    )
+                }
             }
         }
 
